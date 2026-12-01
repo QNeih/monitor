@@ -194,3 +194,25 @@ export function nextAt(hm, now = nowS()) {
   if (ts <= now - 60) ts += 86400; // laufende Minute zählt als jetzt
   return ts;
 }
+
+// --- Update ------------------------------------------------------------------------------------
+// Neue Version online? version.json (vom Build) mit der eigenen Version vergleichen: beim Start,
+// beim Zurückkehren in die App und alle 15 min. Im Entwicklungsmodus (keine version.json) nie.
+export function useUpdate() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    const check = () => fetch('version.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => { if (d.v && d.v !== __BUILD__) setReady(true); }).catch(() => {});
+    const vis = () => { if (!document.hidden) check(); };
+    check();
+    const i = setInterval(check, 15 * 60000);
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(i); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+  return ready;
+}
+
+export async function applyUpdate() {
+  try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+  location.reload();
+}

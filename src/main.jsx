@@ -5,7 +5,7 @@ import Jump, { TRIP_TTL } from './Jump.jsx';
 import Settings from './Settings.jsx';
 import Follow from './Follow.jsx';
 import { GearCat, HomeCat, JumpCat } from './icons.jsx';
-import { nowS, syncTrip, useStored } from './lib.js';
+import { applyUpdate, nowS, syncTrip, useStored, useUpdate } from './lib.js';
 import './styles.css';
 
 function App() {
@@ -30,6 +30,7 @@ function App() {
     return () => navigator.serviceWorker?.removeEventListener('message', f);
   }, [setTab]);
   const [, force] = useState(0);
+  const update = useUpdate();
 
   // Sprung nach 48 h verwerfen (auch beim Start, falls die App so lange zu war).
   const expired = trip && nowS() - trip.selectedAt > TRIP_TTL;
@@ -61,6 +62,12 @@ function App() {
         {tab === 'settings' && <Settings settings={settings} setSettings={setSettings} />}
       </main>
       {follow && <Follow owner={follow} onClose={() => setFollow(null)} />}
+      {update && (
+        <div className="update" role="status">
+          <span>Neue Version verfügbar</span>
+          <button type="button" onClick={applyUpdate}>Aktualisieren</button>
+        </div>
+      )}
       <nav className="tabbar">
         {tabs.map(({ id, label, Icon, dot }) => (
           <button key={id} type="button" className={tab === id ? 'on' : ''} onClick={() => setTab(id)} aria-label={label} aria-current={tab === id ? 'page' : undefined}>
