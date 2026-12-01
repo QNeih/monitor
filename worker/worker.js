@@ -17,6 +17,7 @@
 // Kontakte: Zeile (owner, email) = owner hat email angefragt. Bestätigt = beide Richtungen vorhanden.
 //   POST /push {subscription} · DELETE /push {endpoint} · POST /push/test
 //   GET|PUT|DELETE /trip                   laufender Sprung (für die Benachrichtigungen)
+//   GET  /follow?owner=<email>             Fahrt eines Kontakts mitverfolgen (nur bestätigte Kontakte, die eingeladen sind)
 //   POST /tick                             Cron-Schritt sofort ausführen (zum Testen; arbeitet nur gespeicherte Reisen ab)
 //
 // Bindings: DB (D1), VAPID_PRIVATE (JWK, geheim), VAPID_PUBLIC, SESSION_SECRET (geheim), GOOGLE_CLIENT_ID.
@@ -65,6 +66,7 @@ export default {
         case 'GET /trip': return await getTrip(env, await user(env, request));
         case 'PUT /trip': return await putTrip(env, await user(env, request), await body(request));
         case 'DELETE /trip': return await delTrip(env, await user(env, request));
+        case 'GET /follow': return await follow(env, await user(env, request), (q.get('owner') || '').toLowerCase());
         case 'POST /tick': await tick(env); return json({ ok: true }); // Cron-Schritt sofort ausführen (Test)
         default: return json({ error: 'not found' }, 404);
       }
@@ -465,6 +467,43 @@ function planTs(trip) {
 }
 const t = (s) => s.rt ?? s.plan;
 
+// Die Verbindung des Sprungs: mit der gewählten Fahrt (Linie, Haltestelle, Fahrplanzeit), sonst die nächste danach.
+// 5 min früher suchen: der VRS lässt Fahrten weg, die vor der Suchzeit abgefahren sind.
+async function tripRoute(trip, dep) {
+  const routes = await route(trip.stopId, trip.dest.id, Math.min(planTs(trip), dep || trip.ts) - 300, false);
+  const first = (r) => r.legs.find((l) => l.type === 'ride');
+  return routes.find((x) => { const l = first(x); return l && l.line === trip.line && l.stops[0]?.id === trip.stopId && hhmm(l.stops[0].plan) === trip.plan; })
+    || routes.find((x) => { const l = first(x); return l && t(l.stops[0]) >= trip.ts - 60; }) || routes[0] || null;
+}
+
+// Mitverfolgen: was ein eingeladener Kontakt nach dem Antippen einer Benachrichtigung sieht (nur lesen).
+async function follow(env, viewer, owner) {
+  const ok = await env.DB.prepare('SELECT 1 FROM contacts c JOIN contacts r ON r.owner = c.email AND r.email = c.owner WHERE c.owner = ? AND c.email = ?').bind(owner, viewer).first();
+  if (!ok) throw new HttpError(403, 'not a contact');
+  const name = (await env.DB.prepare('SELECT name FROM users WHERE email = ?').bind(owner).first())?.name?.split(' ')[0] || owner;
+  const row = await env.DB.prepare('SELECT trip, state FROM trips WHERE owner = ?').bind(owner).first();
+  const trip = row && JSON.parse(row.trip);
+  if (!trip || !trip.invite.map((e) => e.toLowerCase()).includes(viewer)) return json({ name, trip: null });
+  const st = JSON.parse(row.state);
+  const out = {
+    line: trip.line, direction: trip.direction, stopName: short(trip.stopName), plan: trip.plan, dep: st.dep || trip.ts,
+    dest: trip.dest ? short(trip.dest.name) : null, ret: !!trip.ret, departed: !!st.departed || now() >= (st.dep || trip.ts),
+    arrived: !!st.arrived, arrival: st.arrival || null, legs: null,
+  };
+  if (trip.dest && !st.arrived) {
+    try {
+      const r = await tripRoute(trip, st.dep);
+      if (r) {
+        const rides = r.legs.filter((l) => l.type === 'ride');
+        out.legs = rides.map((l) => ({ line: l.line, direction: l.direction, from: l.stops[0].name, to: l.stops.at(-1).name, dep: t(l.stops[0]), arr: t(l.stops.at(-1)), arrPlan: l.stops.at(-1).plan }));
+        out.arrival = t(rides.at(-1).stops.at(-1));
+        out.arrivalPlan = rides.at(-1).stops.at(-1).plan;
+      }
+    } catch {}
+  }
+  return json({ name, trip: out });
+}
+
 async function step(env, owner, trip, st) {
   const n = now();
   const save = () => env.DB.prepare('UPDATE trips SET state = ?, updated = ? WHERE owner = ?').bind(JSON.stringify(st), n, owner).run();
@@ -475,6 +514,7 @@ async function step(env, owner, trip, st) {
   if (st.done) return;
   const who = (await env.DB.prepare('SELECT name FROM users WHERE email = ?').bind(owner).first())?.name?.split(' ')[0] || owner;
   // Eingeladene, die bestätigte Kontakte sind (beide Richtungen)
+  const follow_url = `?follow=${encodeURIComponent(owner)}`;
   const invited = trip.invite.length
     ? (await env.DB.prepare(`SELECT c.email FROM contacts c JOIN contacts r ON r.owner = c.email AND r.email = c.owner WHERE c.owner = ? AND c.email IN (${trip.invite.map(() => '?').join(',')})`).bind(owner, ...trip.invite).all()).results.map((r) => r.email)
     : [];
@@ -513,7 +553,7 @@ async function step(env, owner, trip, st) {
 
   // Ohne Ziel: nur „losgefahren“ an die Eingeladenen, dann fertig.
   if (!trip.dest) {
-    if (!st.toldDeparture && invited.length) await pushTo(env, invited, { title: `${who} ist losgefahren`, body: `${trip.line} → ${trip.direction} ab ${short(trip.stopName)} um ${hhmm(st.dep)}`, tag: `trip-${owner}` });
+    if (!st.toldDeparture && invited.length) await pushTo(env, invited, { title: `${who} ist losgefahren`, body: `${trip.line} → ${trip.direction} ab ${short(trip.stopName)} um ${hhmm(st.dep)}`, tag: `trip-${owner}`, url: follow_url });
     st.toldDeparture = true;
     st.done = true;
     await save();
@@ -521,11 +561,8 @@ async function step(env, owner, trip, st) {
   }
 
   // 2. Unterwegs: Verbindung zum Ziel (Echtzeit an jedem Halt)
-  // 5 min früher suchen: der VRS lässt Fahrten weg, die vor der Suchzeit abgefahren sind.
-  const routes = await route(trip.stopId, trip.dest.id, Math.min(planTs(trip), st.dep || trip.ts) - 300, false);
   const first = (r) => r.legs.find((l) => l.type === 'ride');
-  const r = routes.find((x) => { const l = first(x); return l && l.line === trip.line && l.stops[0]?.id === trip.stopId && hhmm(l.stops[0].plan) === trip.plan; })
-    || routes.find((x) => { const l = first(x); return l && t(l.stops[0]) >= trip.ts - 60; }) || routes[0];
+  const r = await tripRoute(trip, st.dep);
   if (!r) { await save(); return; }
   const rides = r.legs.filter((l) => l.type === 'ride');
   const end = rides.at(-1).stops.at(-1);
@@ -533,11 +570,11 @@ async function step(env, owner, trip, st) {
   const dest = short(trip.dest.name);
 
   if (!st.toldDeparture) {
-    if (invited.length) await pushTo(env, invited, { title: `${who} ist losgefahren`, body: `${trip.line} → ${trip.direction}, Ankunft ${dest} um ${hhmm(arr)}`, tag: `trip-${owner}` });
+    if (invited.length) await pushTo(env, invited, { title: `${who} ist losgefahren`, body: `${trip.line} → ${trip.direction}, Ankunft ${dest} um ${hhmm(arr)}`, tag: `trip-${owner}`, url: follow_url });
     st.toldDeparture = true;
     st.arrival = arr;
   } else if (st.arrival && Math.abs(arr - st.arrival) >= 180 && n < arr) {
-    if (invited.length) await pushTo(env, invited, { title: `${who}: neue Ankunftszeit`, body: `${dest} um ${hhmm(arr)} (${arr > st.arrival ? 'später' : 'früher'} als gemeldet)`, tag: `trip-${owner}` });
+    if (invited.length) await pushTo(env, invited, { title: `${who}: neue Ankunftszeit`, body: `${dest} um ${hhmm(arr)} (${arr > st.arrival ? 'später' : 'früher'} als gemeldet)`, tag: `trip-${owner}`, url: follow_url });
     st.arrival = arr;
   }
 
@@ -567,7 +604,7 @@ async function step(env, owner, trip, st) {
   // Angekommen (+ nächste Bahn zurück für mich)
   if (n >= arr && trip.ret) {
     // Rückweg: endet still (nur die Eingeladenen erfahren, dass ich zurück bin)
-    if (invited.length) await pushTo(env, invited, { title: `${who} ist zurück`, body: `${dest} um ${hhmm(arr)}`, tag: `trip-${owner}` });
+    if (invited.length) await pushTo(env, invited, { title: `${who} ist zurück`, body: `${dest} um ${hhmm(arr)}`, tag: `trip-${owner}`, url: follow_url });
     await env.DB.prepare('DELETE FROM trips WHERE owner = ?').bind(owner).run();
     return;
   }
@@ -576,7 +613,7 @@ async function step(env, owner, trip, st) {
     if (trip.back) {
       const b = trip.back;
       await pushTo(env, [owner], { title: `Angekommen: ${end.name}`, body: `Zurück: ${b.line} → ${b.direction} um ${hhmm(b.ts)}${b.platform ? `, ${b.platform}` : ''}`, tag: 'arrived', url: '?tab=jump' });
-      if (invited.length) await pushTo(env, invited, { title: `${who} ist angekommen`, body: `${dest} um ${hhmm(arr)}`, tag: `trip-${owner}` });
+      if (invited.length) await pushTo(env, invited, { title: `${who} ist angekommen`, body: `${dest} um ${hhmm(arr)}`, tag: `trip-${owner}`, url: follow_url });
       await env.DB.prepare('UPDATE trips SET trip = ?, state = ?, updated = ? WHERE owner = ?').bind(JSON.stringify(returnTrip(trip)), '{}', n, owner).run();
       return;
     }
@@ -586,7 +623,7 @@ async function step(env, owner, trip, st) {
       if (l) back = `Zurück: ${l.line} → ${l.direction} um ${hhmm(t(l.stops[0]))}${l.stops[0].platform ? `, Gleis ${l.stops[0].platform}` : ''}`;
     } catch {}
     await pushTo(env, [owner], { title: `Angekommen: ${end.name}`, body: back || `Ankunft ${hhmm(arr)}`, tag: 'arrived', url: '?tab=jump' });
-    if (invited.length) await pushTo(env, invited, { title: `${who} ist angekommen`, body: `${dest} um ${hhmm(arr)}`, tag: `trip-${owner}` });
+    if (invited.length) await pushTo(env, invited, { title: `${who} ist angekommen`, body: `${dest} um ${hhmm(arr)}`, tag: `trip-${owner}`, url: follow_url });
     st.arrived = true;
     st.done = true;
   }

@@ -16,6 +16,7 @@ export default function Home({ onPickTrip, trip }) {
     setActive(s.id);
     setSheet(false);
   };
+  const move = (i, d) => setStops((l) => { const n = l.slice(); [n[i], n[i + d]] = [n[i + d], n[i]]; return n; });
   const remove = (id) => {
     setStops((l) => l.filter((x) => x.id !== id));
     if (active === id) setActive(null);
@@ -38,13 +39,20 @@ export default function Home({ onPickTrip, trip }) {
       {sheet && (
         <Sheet title="Haltestellen" onClose={() => setSheet(false)}>
           <ul className="stoplist">
-            {stops.map((s) => (
+            {stops.map((s, i) => (
               <li key={s.id} className={s.id === stop.id ? 'on' : ''}>
                 <button type="button" className="grow" onClick={() => { setActive(s.id); setSheet(false); }}>{shortName(s.name)}</button>
+                {stops.length > 1 && (
+                  <span className="order">
+                    <button type="button" className="x" disabled={i === 0} aria-label={`${s.name} nach oben`} onClick={() => move(i, -1)}>↑</button>
+                    <button type="button" className="x" disabled={i === stops.length - 1} aria-label={`${s.name} nach unten`} onClick={() => move(i, 1)}>↓</button>
+                  </span>
+                )}
                 <button type="button" className="x" aria-label={`${s.name} entfernen`} onClick={() => confirm(`„${shortName(s.name)}“ entfernen?`) && remove(s.id)}>✕</button>
               </li>
             ))}
           </ul>
+          {stops.length > 1 && <p className="hint small-top">Reihenfolge = Priorität beim Planen: fährt dieselbe Bahn an mehreren deiner Haltestellen, plant der Sprung ab der oberen.</p>}
           <StopSearch koeln label="Hinzufügen" placeholder="Haltestelle in Köln" onPick={add} />
         </Sheet>
       )}

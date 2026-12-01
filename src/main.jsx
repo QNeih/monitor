@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import Home from './Home.jsx';
 import Jump, { TRIP_TTL } from './Jump.jsx';
 import Settings from './Settings.jsx';
+import Follow from './Follow.jsx';
 import { GearCat, HomeCat, JumpCat } from './icons.jsx';
 import { nowS, syncTrip, useStored } from './lib.js';
 import './styles.css';
@@ -16,11 +17,15 @@ function App() {
 
   // v2: dunkles Design ist Standard (auch für Geräte, die die alte Voreinstellung gespeichert haben).
   useEffect(() => { if (settings.v !== 2) setSettings((s) => ({ ...s, dark: true, v: 2 })); }, [settings.v, setSettings]);
+  // Fahrt eines Kontakts mitverfolgen (aus dessen Benachrichtigung: ?follow=<email>)
+  const [follow, setFollow] = useState(null);
   // Tab aus einer angetippten Benachrichtigung (?tab=jump oder Nachricht vom Service Worker).
   useEffect(() => {
-    const q = new URLSearchParams(location.search).get('tab');
-    if (q) { setTab(q); history.replaceState(null, '', location.pathname); }
-    const f = (e) => e.data?.tab && setTab(e.data.tab);
+    const sp = new URLSearchParams(location.search), q = sp.get('tab'), fo = sp.get('follow');
+    if (q) setTab(q);
+    if (fo) setFollow(fo);
+    if (q || fo) history.replaceState(null, '', location.pathname);
+    const f = (e) => { if (e.data?.follow) setFollow(e.data.follow); else if (e.data?.tab) setTab(e.data.tab); };
     navigator.serviceWorker?.addEventListener('message', f);
     return () => navigator.serviceWorker?.removeEventListener('message', f);
   }, [setTab]);
@@ -55,6 +60,7 @@ function App() {
         {tab === 'jump' && <Jump trip={expired ? null : trip} setTrip={setTripRaw} onHome={() => setTab('home')} />}
         {tab === 'settings' && <Settings settings={settings} setSettings={setSettings} />}
       </main>
+      {follow && <Follow owner={follow} onClose={() => setFollow(null)} />}
       <nav className="tabbar">
         {tabs.map(({ id, label, Icon, dot }) => (
           <button key={id} type="button" className={tab === id ? 'on' : ''} onClick={() => setTab(id)} aria-label={label} aria-current={tab === id ? 'page' : undefined}>

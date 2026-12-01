@@ -65,18 +65,27 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
       const all = await Promise.allSettled(origins.map((s) => api('/route', { from: s.id, to: dest.id, t: T, arr: mode === 'arr' ? 1 : null })));
       if (!live) return;
       if (all.every((x) => x.status === 'rejected')) { setErr(all[0]?.reason?.message || 'keine Verbindung'); setRes([]); return; }
-      const best = new Map(); // gleiche erste Fahrt ab mehreren Haltestellen nur einmal
-      for (const x of all) {
-        if (x.status !== 'fulfilled') continue;
-        for (const r of x.value.routes) {
-          const l = ridesOf(r)[0];
-          if (!l || routeDep(r) < nowS() - 60) continue;
-          if (mode === 'arr' ? routeArr(r) > T + 60 : routeDep(r) < T - 60) continue;
-          const k = `${l.line}|${l.stops[0].id}|${l.stops[0].plan}`;
+      // Dieselbe Bahn ab mehreren Haltestellen (gleiche Linie, Richtung, gleicher Ausstieg der ersten Fahrt) nur einmal:
+      // frühere Ankunft, dann weniger Umstiege, dann die Haltestelle weiter oben im Haus (= Priorität).
+      const best = new Map();
+      const better = (r, o) => routeArr(r) - routeArr(o) || ridesOf(r).length - ridesOf(o).length || r.prio - o.prio;
+      all.forEach((x, oi) => {
+        if (x.status !== 'fulfilled') return;
+        for (const raw of x.value.routes) {
+          const l = ridesOf(raw)[0];
+          if (!l || routeDep(raw) < nowS() - 60) continue;
+          if (mode === 'arr' ? routeArr(raw) > T + 60 : routeDep(raw) < T - 60) continue;
+          const r = { ...raw, prio: oi, alts: [] };
+          const end = l.stops.at(-1);
+          const k = `${l.line}|${l.direction}|${end.id}|${end.plan}`;
           const o = best.get(k);
-          if (!o || routeArr(r) < routeArr(o) || (routeArr(r) === routeArr(o) && ridesOf(r).length < ridesOf(o).length)) best.set(k, r);
+          if (!o) { best.set(k, r); continue; }
+          const [win, lose] = better(r, o) < 0 ? [r, o] : [o, r];
+          const ls = ridesOf(lose)[0].stops[0];
+          win.alts = [...new Set([...win.alts, ...lose.alts, ls.id !== ridesOf(win)[0].stops[0].id ? shortName(ls.name).replace(/\s*\([^)]*\)$/, '') : null].filter(Boolean))];
+          best.set(k, win);
         }
-      }
+      });
       setRes([...best.values()]);
     }, 400);
     return () => { live = false; clearTimeout(tm); };
@@ -176,7 +185,7 @@ export function RouteCard({ r, now, onClick, sel }) {
       <button type="button" className={`card${sel ? ' sel' : ''}`} onClick={onClick}>
         <span className="line">{l.line}</span>
         <span className="what">
-          <span className="dir">{walk && 'Fußweg · '}ab {shortName(s.name)}{s.platform && ` · Gleis ${s.platform}`}</span>
+          <span className="dir">{walk && 'Fußweg · '}ab {shortName(s.name)}{s.platform && ` · Gleis ${s.platform}`}{r.alts?.length > 0 && ` (auch ${r.alts.join(', ')})`}</span>
           <span className="times">
             <b className={late ? 'late' : s.rt ? 'rt' : ''}>{hhmm(tOf(s))}</b>{late && <s>{hhmm(s.plan)}</s>}
             <small>an {hhmm(routeArr(r))} · {rides.length > 1 ? `${rides.length - 1}× umsteigen` : 'direkt'}</small>

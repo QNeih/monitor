@@ -6,8 +6,8 @@ PWA für Live-Abfahrten im KVB-Netz (Köln). React + Vite, deployt über GitHub 
 
 ## Tabs
 
-- **Haltestelle** (Katze mit Dach): eigene Haltestellen in Köln, anfangs leer, im Gerät gespeichert. Daneben der Richtungsumschalter (nach Gleis: Alle → Gleis 1 → Gleis 2 …). Abfahrten als Karten: Echtzeit groß, bei Verspätung die Fahrplanzeit durchgestrichen, Countdown in Minuten und Sekunden. Tippen wählt die Fahrt.
-- **Sprung** (springende Katze): ohne laufenden Sprung **planen**: Von (Haus-Haltestellen als Chips an/aus, je Ziel gemerkt, plus „Andere …“, die man ins Haus übernehmen kann) + Ziel (Karte antippen = zurücksetzen) + „Ankunft bis“ (Standard in 30 min) oder „Abfahrt ab“ (Standard jetzt) → Verbindungen (sortiert nach spätester Abfahrt bzw. frühester Ankunft oder wenigsten Umstiegen); Antippen startet den Sprung. Alternativ im Haus eine Bahn antippen. Laufender Sprung: Haltestellen der Fahrt, Ziel antippen oder frei eingeben (auch mit Umstieg). **Rückfahrt** vorab wählen, nach der Ankunft antippen oder „Von anderer Haltestelle zurück“ planen: sie wird der neue Sprung (Ziel = Start) und endet still nach der Ankunft. Setzt sich nach spätestens 48 h selbst zurück.
+- **Haltestelle** (Katze mit Dach): eigene Haltestellen in Köln, anfangs leer, im Gerät gespeichert; Reihenfolge (↑/↓) = Priorität beim Planen. Daneben der Richtungsumschalter (nach Gleis: Alle → Gleis 1 → Gleis 2 …). Abfahrten als Karten: Echtzeit groß, bei Verspätung die Fahrplanzeit durchgestrichen, Countdown in Minuten und Sekunden. Tippen wählt die Fahrt.
+- **Sprung** (springende Katze): ohne laufenden Sprung **planen**: Von (Haus-Haltestellen als Chips an/aus, je Ziel gemerkt, plus „Andere …“, die man ins Haus übernehmen kann) + Ziel (Karte antippen = zurücksetzen) + „Ankunft bis“ (Standard in 30 min) oder „Abfahrt ab“ (Standard jetzt) → Verbindungen (dieselbe Bahn ab mehreren Haltestellen nur einmal, ab der oberen im Haus; sortiert nach spätester Abfahrt bzw. frühester Ankunft oder wenigsten Umstiegen); Antippen startet den Sprung. Alternativ im Haus eine Bahn antippen. Laufender Sprung: Haltestellen der Fahrt, Ziel antippen oder frei eingeben (auch mit Umstieg). **Rückfahrt** vorab wählen, nach der Ankunft antippen oder „Von anderer Haltestelle zurück“ planen: sie wird der neue Sprung (Ziel = Start) und endet still nach der Ankunft. Setzt sich nach spätestens 48 h selbst zurück.
 - **Einstellungen** (Katze mit Zahnrad): Akzentfarbe (Pastell: Rot, Grün, Blau, Lila), dunkles Design (Standard), Google-Login, Benachrichtigungen auf diesem Gerät, Kontakte per E-Mail.
 
 ## Benachrichtigungen
@@ -15,7 +15,7 @@ PWA für Live-Abfahrten im KVB-Netz (Köln). React + Vite, deployt über GitHub 
 Web Push vom Worker (Cron jede Minute), für angemeldete Nutzer mit aktivierten Benachrichtigungen:
 
 - an mich: Countdown ab 30 min vor der Abfahrt (jede Minute still ersetzt, Zahl auch als App-Badge), Umsteigen, gleich aussteigen (2 min vorher), angekommen mit der nächsten (oder vorab gewählten) Bahn zurück; der Rückweg endet ohne Nachricht an mich;
-- an eingeladene Kontakte (im Sprung angehakt, müssen die App installiert und sich mit derselben E-Mail angemeldet haben): losgefahren, neue Ankunftszeit (ab 3 min Abweichung), angekommen, zurück.
+- an eingeladene Kontakte (im Sprung angehakt, müssen die App installiert und sich mit derselben E-Mail angemeldet haben): losgefahren, neue Ankunftszeit (ab 3 min Abweichung), angekommen, zurück. Antippen öffnet „Mitverfolgen“: die Fahrt nur zum Ansehen, aktualisiert sich selbst.
 
 iPhone: nur als installierte App (Zum Home-Bildschirm, ab iOS 16.4).
 
@@ -30,6 +30,7 @@ Alles über den Cloudflare Worker `https://monitor.qneih.workers.dev` (Quelle: `
 | `/route?from=&to=&t=` | HTML der VRS-Verbindungsauskunft mit Zwischenhalten und Echtzeit, im Worker zu JSON geparst |
 | `/?i=<ID>` | alt: die zwei festen Monitore der Vorversion |
 | `/auth/google`, `/me`, `/contacts`, `/push`, `/trip` | Konto (Google-ID-Token → Sitzungstoken), Kontakte, Push-Abos, laufender Sprung; D1-Datenbank `monitor` |
+| `/follow?owner=` | Fahrt eines Kontakts mitverfolgen (nur bestätigte, eingeladene Kontakte); Ziel der Kontakt-Benachrichtigungen (`?follow=` öffnet die Ansicht in der App) |
 | `/contacts/accept`, `/contacts/decline`, `/contacts/act` | Kontaktanfragen beantworten (in der App oder per Knopf in der Benachrichtigung). Kontakte gelten erst, wenn beide Seiten bestätigt haben |
 | `POST /tick` | Cron-Schritt sofort ausführen (Test) |
 
