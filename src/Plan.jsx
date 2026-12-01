@@ -189,13 +189,13 @@ export function RouteCard({ r, now, onClick, sel }) {
   const rides = ridesOf(r), l = rides[0], s = l.stops[0];
   const late = s.rt && hhmm(s.rt) !== hhmm(s.plan);
   const c = countdown(tOf(s), now, false);
-  const walk = r.legs[0].type === 'walk';
+  const walk = r.legs[0].type === 'walk' ? r.legs[0] : null; // Fußweg zur ersten Haltestelle
   return (
     <li>
       <button type="button" className={`card${sel ? ' sel' : ''}`} onClick={onClick}>
         <span className="line">{l.line}</span>
         <span className="what">
-          <span className="dir">{walk && 'Fußweg · '}ab {shortName(s.name)}{s.platform && ` · Gleis ${s.platform}`}{r.alts?.length > 0 && ` (auch ${r.alts.join(', ')})`}</span>
+          <span className="dir">{walk && <span className="steps">🚶{walk.minutes ? ` ${walk.minutes} min` : ''} · </span>}ab {shortName(s.name)}{s.platform && ` · Gleis ${s.platform}`}{r.alts?.length > 0 && ` (auch ${r.alts.join(', ')})`}</span>
           <span className="times">
             <b className={late ? 'late' : s.rt ? 'rt' : ''}>{hhmm(tOf(s))}</b>{late && <s>{hhmm(s.plan)}</s>}
             <small>an {hhmm(routeArr(r))} · {rides.length > 1 ? `${rides.length - 1}× umsteigen` : 'direkt'}</small>

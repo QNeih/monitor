@@ -272,7 +272,7 @@ function BackPicker({ trip, setTrip, arr, now }) {
 
 function Legs({ route, rides, now }) {
   return route.legs.map((l, i) => l.type === 'walk'
-    ? <p key={i} className="walk">Fußweg{l.minutes ? ` ${l.minutes} min` : ''}</p>
+    ? <p key={i} className="walk" aria-label="Fußweg">🚶{l.minutes ? ` ${l.minutes} min` : ''}</p>
     : (
       <div key={i} className="leg">
         <h2 className="sec"><span className="line sm">{l.line}</span> {l.direction}</h2>

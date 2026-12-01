@@ -217,3 +217,4 @@ input:focus{outline:none;border-color:var(--acc-ink)}
 .update button{background:var(--acc);border-radius:10px;padding:8px 12px;font-weight:600}
 .chips.freq{margin:-2px 0 8px}
 .tripcard .reset{color:var(--fg);margin:-4px -6px -4px -4px}
+.steps{color:var(--fg)}
