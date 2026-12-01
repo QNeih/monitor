@@ -216,3 +216,19 @@ export async function applyUpdate() {
   try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
   location.reload();
 }
+
+// --- Häufige Ziele -----------------------------------------------------------------------------
+// Je Ziel ein Wert, der mit jeder Fahrt um 1 steigt und mit 14 Tagen Halbwertszeit verfällt
+// (häufig und kürzlich zählt; alte Gewohnheiten verschwinden von selbst). Nur im Gerät.
+const HALF = 14 * 86400;
+const decayed = (e, now) => e.score * 0.5 ** ((now - e.at) / HALF);
+export function recordDest(dest) {
+  const m = read('destStats', {}), n = nowS(), e = m[dest.id];
+  m[dest.id] = { name: dest.name, score: (e ? decayed(e, n) : 0) + 1, at: n };
+  write('destStats', m);
+}
+export function topDests(k, exclude = []) {
+  const m = read('destStats', {}), n = nowS();
+  return Object.entries(m).filter(([id]) => !exclude.includes(id))
+    .map(([id, e]) => ({ id, name: e.name, s: decayed(e, n) })).sort((a, b) => b.s - a.s).slice(0, k);
+}

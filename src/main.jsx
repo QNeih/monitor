@@ -5,7 +5,7 @@ import Jump, { TRIP_TTL } from './Jump.jsx';
 import Settings from './Settings.jsx';
 import Follow from './Follow.jsx';
 import { GearCat, HomeCat, JumpCat } from './icons.jsx';
-import { applyUpdate, nowS, syncTrip, useStored, useUpdate } from './lib.js';
+import { applyUpdate, nowS, recordDest, syncTrip, useStored, useUpdate } from './lib.js';
 import './styles.css';
 
 function App() {
@@ -13,7 +13,7 @@ function App() {
   const [trip, setTripLocal] = useStored('trip', null);
   const [settings, setSettings] = useStored('settings', { accent: 'green', dark: true, v: 2 });
   // Jede Änderung am Sprung auch an den Worker (Benachrichtigungen), wenn angemeldet.
-  const setTripRaw = (next) => setTripLocal((old) => { let n = typeof next === 'function' ? next(old) : next; if (n) n = { ...n, countdown: true }; syncTrip(n); return n; });
+  const setTripRaw = (next) => setTripLocal((old) => { let n = typeof next === 'function' ? next(old) : next; if (n) n = { ...n, countdown: true }; if (n?.dest && !n.ret && n.dest.id !== old?.dest?.id) recordDest(n.dest); syncTrip(n); return n; });
 
   // v2: dunkles Design ist Standard (auch für Geräte, die die alte Voreinstellung gespeichert haben).
   useEffect(() => { if (settings.v !== 2) setSettings((s) => ({ ...s, dark: true, v: 2 })); }, [settings.v, setSettings]);

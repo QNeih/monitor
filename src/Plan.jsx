@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, countdown, hhmm, nextAt, nowS, ridesOf, routeArr, routeDep, shortName, tOf, tripFromLeg, useNow, useStored } from './lib.js';
+import { api, countdown, hhmm, nextAt, nowS, ridesOf, routeArr, routeDep, shortName, tOf, topDests, tripFromLeg, useNow, useStored } from './lib.js';
 import StopSearch from './StopSearch.jsx';
 import { Undo } from './icons.jsx';
 
@@ -100,6 +100,7 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
 
   const switchMode = (m) => { if (m === mode) return; setMode(m); setTime(m === 'arr' ? soon(30) : null); };
   const extraSaved = extra && stops.some((s) => s.id === extra.id);
+  const frequent = useMemo(() => (fixedDest ? [] : topDests(3, stops.map((s) => s.id))), [fixedDest, stops, destSel]); // häufigste Ziele, ohne Haus-Haltestellen
 
   return (
     <div className="planner">
@@ -137,7 +138,16 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
               <span>Ziel <b>{shortName(destSel.name)}</b></span><span className="x" aria-hidden="true"><Undo /></span>
             </button>
           )
-          : <StopSearch label="Wohin?" placeholder="Ziel-Haltestelle" onPick={(s) => setDest({ id: s.id, name: s.name })} />}
+          : (
+            <>
+              <StopSearch label="Wohin?" placeholder="Ziel-Haltestelle" onPick={(s) => setDest({ id: s.id, name: s.name })} />
+              {frequent.length > 0 && (
+                <div className="chips freq">
+                  {frequent.map((d) => <button key={d.id} type="button" className="chip" onClick={() => setDest({ id: d.id, name: d.name })}>{shortName(d.name)}</button>)}
+                </div>
+              )}
+            </>
+          )}
 
       <div className="seg" role="group" aria-label="Zeit">
         <button type="button" className={mode === 'arr' ? 'on' : ''} onClick={() => switchMode('arr')}>Ankunft bis</button>
