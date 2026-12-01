@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, countdown, hhmm, nextAt, nowS, ridesOf, routeArr, routeDep, shortName, tOf, topDests, tripFromLeg, useNow, useStored } from './lib.js';
 import StopSearch from './StopSearch.jsx';
-import { Undo } from './icons.jsx';
+import { Paws, Undo } from './icons.jsx';
 
 // Leerer Sprung: planen.
 export default function Plan({ setTrip }) {
@@ -195,7 +195,7 @@ export function RouteCard({ r, now, onClick, sel }) {
       <button type="button" className={`card${sel ? ' sel' : ''}`} onClick={onClick}>
         <span className="line">{l.line}</span>
         <span className="what">
-          <span className="dir">{walk && <span className="steps">🚶{walk.minutes ? ` ${walk.minutes} min` : ''} · </span>}ab {shortName(s.name)}{s.platform && ` · Gleis ${s.platform}`}{r.alts?.length > 0 && ` (auch ${r.alts.join(', ')})`}</span>
+          <span className="dir">{walk && <span className="steps"><Paws />{walk.minutes ? ` ${walk.minutes} min` : ''} · </span>}ab {shortName(s.name)}{s.platform && ` · Gleis ${s.platform}`}{r.alts?.length > 0 && ` (auch ${r.alts.join(', ')})`}</span>
           <span className="times">
             <b className={late ? 'late' : s.rt ? 'rt' : ''}>{hhmm(tOf(s))}</b>{late && <s>{hhmm(s.plan)}</s>}
             <small>an {hhmm(routeArr(r))} · {rides.length > 1 ? `${rides.length - 1}× umsteigen` : 'direkt'}</small>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, countdown, day, hhmm, nextAt, returnTrip, ridesOf, routeDep, shortName, tripFromLeg, useAuth, useNow, usePoll } from './lib.js';
 import StopSearch from './StopSearch.jsx';
 import Plan, { Planner, RouteCard } from './Plan.jsx';
-import { Arrow, Undo } from './icons.jsx';
+import { Arrow, Paws, Undo } from './icons.jsx';
 
 export const TRIP_TTL = 48 * 3600; // Sprung setzt sich spätestens nach 48 h selbst zurück
 
@@ -272,7 +272,7 @@ function BackPicker({ trip, setTrip, arr, now }) {
 
 function Legs({ route, rides, now }) {
   return route.legs.map((l, i) => l.type === 'walk'
-    ? <p key={i} className="walk" aria-label="Fußweg">🚶{l.minutes ? ` ${l.minutes} min` : ''}</p>
+    ? <p key={i} className="walk" aria-label="Fußweg"><Paws />{l.minutes ? ` ${l.minutes} min` : ''}</p>
     : (
       <div key={i} className="leg">
         <h2 className="sec"><span className="line sm">{l.line}</span> {l.direction}</h2>
