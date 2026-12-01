@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, countdown, day, hhmm, nextAt, returnTrip, ridesOf, routeDep, shortName, tripFromLeg, useAuth, useNow, usePoll } from './lib.js';
+import { api, countdown, hhmm, nextAt, returnTrip, ridesOf, routeDep, shortName, tripFromLeg, useAuth, useNow, usePoll } from './lib.js';
 import StopSearch from './StopSearch.jsx';
 import Plan, { Planner, RouteCard } from './Plan.jsx';
-import { Arrow, Paws, Undo } from './icons.jsx';
+import { Arrow, Down, Paws, Undo } from './icons.jsx';
 
 export const TRIP_TTL = 48 * 3600; // Sprung setzt sich spätestens nach 48 h selbst zurück
 
@@ -51,16 +51,15 @@ export default function Jump({ trip, setTrip, onHome, onReset }) {
         <button type="button" className="x reset" onClick={onReset} aria-label="Sprung zurücksetzen" title="Sprung zurücksetzen"><Undo /></button>
       </div>
 
+      <Contacts trip={trip} setTrip={setTrip} />
+
       {!trip.dest && <StopSearch label="Ziel auswählen" placeholder="Wohin? (auch mit Umstieg)" onPick={(s) => setTrip({ ...trip, dest: { id: s.id, name: s.name } })} />}
 
       {trip.dest
         ? <Journey key={`${trip.stopId}|${trip.plan}|${trip.dest.id}`} trip={trip} setTrip={setTrip} now={now} onArrival={setArrival} onClear={() => setTrip({ ...trip, dest: null, back: null })} />
         : <TripStops trip={trip} now={now} onPick={(s) => setTrip({ ...trip, dest: { id: s.id, name: s.name } })} />}
 
-      <Notify trip={trip} setTrip={setTrip} />
-
-      <p className="hint small">Setzt sich automatisch zurück am {day(trip.selectedAt + TRIP_TTL)}, {hhmm(trip.selectedAt + TRIP_TTL)}.</p>
-      <button type="button" className="ghost" onClick={onReset}>Sprung beenden</button>
+      <NotifyHint />
     </section>
   );
 }
@@ -319,27 +318,51 @@ function ReturnRows({ routes, now, onPick }) {
   );
 }
 
-// Benachrichtigungen für diese Reise: Countdown bis zur Abfahrt, Kontakte einladen (nur angemeldet).
-function Notify({ trip, setTrip }) {
+// Kontakte (bestätigt, nur angemeldet): einmal laden, für die Zeile oben und den Hinweis unten.
+let contactsCache = null;
+function useContacts() {
   const auth = useAuth();
-  const [contacts, setContacts] = useState(null);
-  useEffect(() => { if (auth) api('/me').then((d) => setContacts(d.contacts)).catch(() => setContacts([])); }, [auth]);
-  if (!auth) return <p className="hint small">Für Benachrichtigungen (Countdown, Kontakte) in den Einstellungen mit Google anmelden.</p>;
-  if (contacts && !contacts.length) return <p className="hint small">Kontakte, die deine Fahrt verfolgen können, fügst du in den Einstellungen hinzu.</p>;
+  const [contacts, setContacts] = useState(auth ? contactsCache : []);
+  useEffect(() => {
+    if (!auth) { setContacts([]); return; }
+    api('/me').then((d) => { contactsCache = d.contacts; setContacts(d.contacts); }).catch(() => setContacts((c) => c || []));
+  }, [auth]);
+  return { auth, contacts };
+}
+
+// Kontakte einladen: kompakte Zeile über den Haltestellen, antippen klappt die Auswahl auf.
+function Contacts({ trip, setTrip }) {
+  const { contacts } = useContacts();
+  const [open, setOpen] = useState(false);
+  if (!contacts?.length) return null;
   const invite = trip.invite || [];
   const toggle = (e) => setTrip({ ...trip, invite: invite.includes(e) ? invite.filter((x) => x !== e) : [...invite, e] });
+  const names = contacts.filter((c) => invite.includes(c.email)).map((c) => (c.name || c.email).split(' ')[0]);
   return (
-    <>
-      <h2 className="sec">Kontakte einladen</h2>
-      <div className="box">
-        <p className="hint">Sie bekommen Abfahrt, Verspätung und Ankunft.</p>
-        {contacts?.map((c) => (
-          <label key={c.email} className="check">
-            <input type="checkbox" checked={invite.includes(c.email)} onChange={() => toggle(c.email)} />
-            <span>{c.name || c.email}{!c.devices && <small> · noch keine App</small>}</span>
-          </label>
-        ))}
-      </div>
-    </>
+    <div className="box contacts">
+      <button type="button" className="contacts-row" onClick={() => setOpen((x) => !x)} aria-expanded={open}>
+        <span>Kontakte einladen{names.length > 0 && <> · <b>{names.join(', ')}</b></>}</span>
+        <Down className={open ? 'flip' : ''} />
+      </button>
+      {open && (
+        <>
+          <p className="hint">Sie bekommen Abfahrt, Verspätung und Ankunft und können die Fahrt mitverfolgen.</p>
+          {contacts.map((c) => (
+            <label key={c.email} className="check">
+              <input type="checkbox" checked={invite.includes(c.email)} onChange={() => toggle(c.email)} />
+              <span>{c.name || c.email}{!c.devices && <small> · noch keine App</small>}</span>
+            </label>
+          ))}
+        </>
+      )}
+    </div>
   );
+}
+
+// Hinweis unten, wenn Benachrichtigungen oder Kontakte noch fehlen.
+function NotifyHint() {
+  const { auth, contacts } = useContacts();
+  if (!auth) return <p className="hint small">Für Benachrichtigungen (Countdown, Kontakte) in den Einstellungen mit Google anmelden.</p>;
+  if (contacts && !contacts.length) return <p className="hint small">Kontakte, die deine Fahrt verfolgen können, fügst du in den Einstellungen hinzu.</p>;
+  return null;
 }

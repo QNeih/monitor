@@ -219,3 +219,10 @@ input:focus{outline:none;border-color:var(--acc-ink)}
 .tripcard .reset{color:var(--fg);margin:-4px -6px -4px -4px}
 .steps{color:var(--fg)}
 .paws{color:var(--acc-ink);vertical-align:-4px;margin-right:3px}
+/* Sprung: Kopfkarte bleibt beim Scrollen oben; Kontakte als kompakte Zeile */
+.tripcard{position:sticky;top:calc(env(safe-area-inset-top) + 8px);z-index:3;box-shadow:0 -40px 0 var(--bg),0 6px 16px color-mix(in srgb,var(--bg) 70%,transparent)}
+.contacts{padding:0 12px;margin-bottom:4px}
+.contacts-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;text-align:left;font-size:.95rem}
+.contacts-row svg{flex:none;color:var(--dim);transition:transform .15s}
+.contacts-row svg.flip{transform:rotate(180deg)}
+.contacts .check:last-child{padding-bottom:12px}
