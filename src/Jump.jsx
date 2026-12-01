@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, countdown, day, hhmm, nextAt, returnTrip, ridesOf, routeDep, shortName, tripFromLeg, useAuth, useNow, usePoll } from './lib.js';
 import StopSearch from './StopSearch.jsx';
 import Plan, { Planner, RouteCard } from './Plan.jsx';
@@ -66,16 +66,30 @@ export default function Jump({ trip, setTrip, onHome, onReset }) {
 }
 
 // Haltestellen der gewählten Fahrt: Verbindung bis zur Endhaltestelle (= Richtung) abfragen.
+// Die Richtung ist nur ein Name („Bergisch Gladbach“): bis zu 4 passende Haltestellen probieren und die nehmen,
+// bei der diese Fahrt am längsten bleibt (sonst steigt die beste Verbindung womöglich früh um und die Liste endet dort).
+// Die gefundene Endhaltestelle wird gemerkt; danach reicht eine Abfrage pro Minute.
 function TripStops({ trip, now, onPick }) {
   const [leg, setLeg] = useState(null);
   const [err, setErr] = useState('');
+  const term = useRef(null);
   usePoll(async () => {
     try {
-      const term = (await api('/stops', { q: trip.direction })).stops[0];
-      if (!term) throw new Error('Endhaltestelle unbekannt');
-      const d = await api('/route', { from: trip.stopId, to: term.id, t: searchTs(trip) });
-      const r = match(d.routes, trip);
-      const l = r && r.legs.find((x) => x.type === 'ride');
+      const rideOf = async (id) => {
+        const d = await api('/route', { from: trip.stopId, to: id, t: searchTs(trip) });
+        const r = match(d.routes, trip);
+        return r && r.legs.find((x) => x.type === 'ride');
+      };
+      let l;
+      if (term.current) l = await rideOf(term.current);
+      else {
+        const cands = (await api('/stops', { q: trip.direction })).stops.filter((x) => x.id !== trip.stopId).slice(0, 4);
+        if (!cands.length) throw new Error('Endhaltestelle unbekannt');
+        const legs = await Promise.all(cands.map((c) => rideOf(c.id).catch(() => null)));
+        let best = -1;
+        legs.forEach((x, i) => { if (x && (best < 0 || x.stops.length > legs[best].stops.length)) best = i; });
+        if (best >= 0) { l = legs[best]; term.current = cands[best].id; }
+      }
       if (!l) throw new Error('Fahrt nicht gefunden');
       setLeg(l); setErr('');
     } catch (e) { setErr(e.message); }
