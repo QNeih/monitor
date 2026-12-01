@@ -186,3 +186,7 @@ input:focus{outline:none;border-color:var(--acc-ink)}
 .backpick{margin-top:8px}
 .backpick .cards .card{box-shadow:none;background:var(--bg)}
 .bl{display:flex;align-items:center;gap:10px;min-width:0}
+.planner .link{display:block;margin:-2px 0 6px}
+.planner .dest{margin-top:8px}
+.backpick .dest,.backpick .seg,.backpick input{background:var(--bg)}
+.backpick .seg button.on{background:var(--acc)}

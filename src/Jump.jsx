@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, countdown, day, hhmm, nextAt, returnTrip, ridesOf, routeDep, shortName, tripFromLeg, useAuth, useNow, usePoll } from './lib.js';
 import StopSearch from './StopSearch.jsx';
-import Plan, { RouteCard } from './Plan.jsx';
+import Plan, { Planner, RouteCard } from './Plan.jsx';
 import { Arrow, Undo } from './icons.jsx';
 
 export const TRIP_TTL = 48 * 3600; // Sprung setzt sich spätestens nach 48 h selbst zurück
@@ -32,7 +32,7 @@ export default function Jump({ trip, setTrip, onHome }) {
   const now = useNow();
   const [arrival, setArrival] = useState(null); // Ankunft am Ziel (aus der Verbindung), für die Kopfkarte
   useEffect(() => setArrival(null), [trip?.dest?.id]);
-  if (!trip) return <Plan setTrip={setTrip} onHome={onHome} />;
+  if (!trip) return <Plan setTrip={setTrip} />;
   const dep = arrival?.dep || trip.ts; // Echtzeit-Abfahrt aus der Verbindung, sobald bekannt
   const c = countdown(dep, now);
   return (
@@ -137,6 +137,7 @@ function StopRow({ s, onClick, mark, passed }) {
 function Journey({ trip, setTrip, now, onClear, onArrival }) {
   const [route, setRoute] = useState(null);
   const [showLegs, setShowLegs] = useState(false);
+  const [otherFrom, setOtherFrom] = useState(false); // Rückweg von einer anderen Haltestelle planen
   const [err, setErr] = useState('');
   usePoll(() => {
     api('/route', { from: trip.stopId, to: trip.dest.id, t: searchTs(trip) })
@@ -176,6 +177,16 @@ function Journey({ trip, setTrip, now, onClear, onArrival }) {
           <p className="hint">Tippe die Bahn, mit der du zurückfährst – sie wird dein neuer Sprung und endet nach der Ankunft.</p>
           {rides.slice().reverse().map((l, i) => <ReturnList key={i} from={l.stops.at(-1)} title={i > 0} home={trip.stopId} now={now} arr={t(l.stops.at(-1))}
             onPick={(leg) => setTrip(tripFromLeg(leg, { id: trip.stopId, name: trip.stopName }, { invite: trip.invite || [], ret: true }))} />)}
+          {otherFrom
+            ? (
+              <>
+                <h2 className="sec">Von anderer Haltestelle zurück</h2>
+                <div className="box backpick">
+                  <Planner back fixedDest={{ id: trip.stopId, name: trip.stopName }} invite={trip.invite || []} setTrip={setTrip} onCancel={() => setOtherFrom(false)} />
+                </div>
+              </>
+            )
+            : <button type="button" className="ghost" onClick={() => setOtherFrom(true)}>Von anderer Haltestelle zurück</button>}
           <button type="button" className="ghost" onClick={() => setShowLegs((x) => !x)}>{showLegs ? 'Verlauf ausblenden' : 'Verlauf anzeigen'}</button>
           {showLegs && <Legs route={route} rides={rides} now={now} />}
         </>

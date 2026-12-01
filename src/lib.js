@@ -191,6 +191,6 @@ export function nextAt(hm, now = nowS()) {
   const [h, m, s] = berlinClock.format(new Date(now * 1000)).split(':').map(Number);
   const [th, tm] = hm.split(':').map(Number);
   let ts = Math.floor(now) - (h * 3600 + m * 60 + s) + th * 3600 + tm * 60;
-  if (ts <= now) ts += 86400;
+  if (ts <= now - 60) ts += 86400; // laufende Minute zählt als jetzt
   return ts;
 }
