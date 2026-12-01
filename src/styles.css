@@ -176,3 +176,13 @@ input:focus{outline:none;border-color:var(--acc-ink)}
 .req .link{padding:8px 6px}
 .tripcard .dir{display:flex;align-items:center;gap:6px}
 .tripcard .dir svg{flex:none}
+
+/* Sprung planen */
+.field{display:flex;flex-direction:column;gap:6px;font-size:.85rem;color:var(--dim);font-weight:600;margin:12px 0}
+.field input{font-weight:400}
+.seg{display:flex;gap:4px;background:var(--card);border-radius:12px;padding:4px;margin:4px 0 12px}
+.seg button{flex:1;padding:8px;border-radius:9px;font-size:.88rem;color:var(--dim)}
+.seg button.on{background:var(--acc);color:var(--fg);font-weight:600}
+.backpick{margin-top:8px}
+.backpick .cards .card{box-shadow:none;background:var(--bg)}
+.bl{display:flex;align-items:center;gap:10px;min-width:0}

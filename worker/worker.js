@@ -415,6 +415,9 @@ async function putTrip(env, email, { trip }) {
     dest: trip.dest && IFOPT.test(trip.dest.id || '') ? { id: trip.dest.id, name: String(trip.dest.name || '').slice(0, 120) } : null,
     invite: Array.isArray(trip.invite) ? trip.invite.filter((e) => EMAIL.test(e)).slice(0, 50) : [],
     countdown: trip.countdown !== false,
+    // vorab gewählte Rückfahrt (wird bei Ankunft der neue Sprung) / dieser Sprung ist der Rückweg (endet still bei Ankunft)
+    back: cleanLeg(trip.back),
+    ret: !!trip.ret,
   };
   const old = await env.DB.prepare('SELECT trip, state FROM trips WHERE owner = ?').bind(email).first();
   let state = {};
@@ -429,6 +432,13 @@ async function putTrip(env, email, { trip }) {
   await env.DB.prepare('INSERT OR REPLACE INTO trips(owner, trip, state, updated) VALUES (?, ?, ?, ?)').bind(email, JSON.stringify(clean), JSON.stringify(state), now()).run();
   return json({ ok: true });
 }
+function cleanLeg(b) {
+  if (!b || !IFOPT.test(b.stopId || '') || !b.line || !/^\d\d:\d\d$/.test(b.plan || '') || !Number(b.ts)) return null;
+  return { stopId: b.stopId, stopName: String(b.stopName || '').slice(0, 120), line: String(b.line).slice(0, 10), direction: String(b.direction || '').slice(0, 120), platform: String(b.platform || '').slice(0, 20), plan: b.plan, ts: Number(b.ts) };
+}
+// Rückweg aus trip.back; gleiche Felder wie returnTrip() in der App, damit deren PUT den Stand nicht zurücksetzt.
+const returnTrip = (trip) => ({ ...trip.back, selectedAt: trip.selectedAt, dest: { id: trip.stopId, name: trip.stopName }, invite: trip.invite || [], countdown: true, back: null, ret: true });
+
 async function delTrip(env, email) {
   const had = await env.DB.prepare('SELECT state FROM trips WHERE owner = ?').bind(email).first();
   await env.DB.prepare('DELETE FROM trips WHERE owner = ?').bind(email).run();
@@ -482,7 +492,8 @@ async function step(env, owner, trip, st) {
       const min = Math.max(1, Math.round((dep - n) / 60));
       // Neu senden, wenn sich die Minuten ODER die (verspätete) Abfahrtszeit ändern:
       // bei wachsender Verspätung bleiben die Minuten bis zur Abfahrt oft gleich.
-      if (trip.countdown && (min !== st.lastMin || hhmm(dep) !== st.lastDep)) {
+      // erst ab 30 min vor der Abfahrt (geplante Sprünge können Stunden vorher angelegt werden)
+      if (trip.countdown && dep - n <= 1800 && (min !== st.lastMin || hhmm(dep) !== st.lastDep)) {
         const delay = Math.round((Math.floor(dep / 60) * 60 - planTs(trip)) / 60);
         const late = delay > 0 ? ` · +${delay} min (Plan ${trip.plan})` : hhmm(dep) !== trip.plan ? ` (Plan ${trip.plan})` : '';
         await pushTo(env, [owner], {
@@ -554,8 +565,21 @@ async function step(env, owner, trip, st) {
   }
 
   // Angekommen (+ nächste Bahn zurück für mich)
+  if (n >= arr && trip.ret) {
+    // Rückweg: endet still (nur die Eingeladenen erfahren, dass ich zurück bin)
+    if (invited.length) await pushTo(env, invited, { title: `${who} ist zurück`, body: `${dest} um ${hhmm(arr)}`, tag: `trip-${owner}` });
+    await env.DB.prepare('DELETE FROM trips WHERE owner = ?').bind(owner).run();
+    return;
+  }
   if (n >= arr) {
     let back = '';
+    if (trip.back) {
+      const b = trip.back;
+      await pushTo(env, [owner], { title: `Angekommen: ${end.name}`, body: `Zurück: ${b.line} → ${b.direction} um ${hhmm(b.ts)}${b.platform ? `, ${b.platform}` : ''}`, tag: 'arrived', url: '?tab=jump' });
+      if (invited.length) await pushTo(env, invited, { title: `${who} ist angekommen`, body: `${dest} um ${hhmm(arr)}`, tag: `trip-${owner}` });
+      await env.DB.prepare('UPDATE trips SET trip = ?, state = ?, updated = ? WHERE owner = ?').bind(JSON.stringify(returnTrip(trip)), '{}', n, owner).run();
+      return;
+    }
     try {
       const rr = await route(trip.dest.id, trip.stopId, n, false);
       const l = rr.map(first).find((x) => x && t(x.stops[0]) > n);

@@ -7,15 +7,15 @@ PWA für Live-Abfahrten im KVB-Netz (Köln). React + Vite, deployt über GitHub 
 ## Tabs
 
 - **Haltestelle** (Katze mit Dach): eigene Haltestellen in Köln, anfangs leer, im Gerät gespeichert. Daneben der Richtungsumschalter (nach Gleis: Alle → Gleis 1 → Gleis 2 …). Abfahrten als Karten: Echtzeit groß, bei Verspätung die Fahrplanzeit durchgestrichen, Countdown in Minuten und Sekunden. Tippen wählt die Fahrt.
-- **Sprung** (springende Katze): Haltestellen der gewählten Fahrt. Ziel antippen oder frei eingeben („Ziel auswählen“, auch mit Umstieg). Bei Ankunft an Umstiegs- und Ausstiegshaltestelle erscheinen die Bahnen zurück zur Starthaltestelle. Setzt sich nach spätestens 48 h selbst zurück.
+- **Sprung** (springende Katze): ohne laufenden Sprung **planen**: Ziel + „Ankunft spätestens“ → Verbindungen ab allen Haltestellen aus dem Haus (VRS-Ankunftssuche, sortiert nach spätester Abfahrt oder wenigsten Umstiegen); Antippen startet den Sprung. Alternativ im Haus eine Bahn antippen. Laufender Sprung: Haltestellen der Fahrt, Ziel antippen oder frei eingeben (auch mit Umstieg). **Rückfahrt** vorab wählen oder nach der Ankunft antippen: sie wird der neue Sprung (Ziel = Start) und endet still nach der Ankunft. Setzt sich nach spätestens 48 h selbst zurück.
 - **Einstellungen** (Katze mit Zahnrad): Akzentfarbe (Pastell: Rot, Grün, Blau, Lila), dunkles Design (Standard), Google-Login, Benachrichtigungen auf diesem Gerät, Kontakte per E-Mail.
 
 ## Benachrichtigungen
 
 Web Push vom Worker (Cron jede Minute), für angemeldete Nutzer mit aktivierten Benachrichtigungen:
 
-- an mich: Countdown bis zur Abfahrt (jede Minute still ersetzt, Zahl auch als App-Badge), Umsteigen, gleich aussteigen (2 min vorher), angekommen mit der nächsten Bahn zurück;
-- an eingeladene Kontakte (im Sprung angehakt, müssen die App installiert und sich mit derselben E-Mail angemeldet haben): losgefahren, neue Ankunftszeit (ab 3 min Abweichung), angekommen.
+- an mich: Countdown ab 30 min vor der Abfahrt (jede Minute still ersetzt, Zahl auch als App-Badge), Umsteigen, gleich aussteigen (2 min vorher), angekommen mit der nächsten (oder vorab gewählten) Bahn zurück; der Rückweg endet ohne Nachricht an mich;
+- an eingeladene Kontakte (im Sprung angehakt, müssen die App installiert und sich mit derselben E-Mail angemeldet haben): losgefahren, neue Ankunftszeit (ab 3 min Abweichung), angekommen, zurück.
 
 iPhone: nur als installierte App (Zum Home-Bildschirm, ab iOS 16.4).
 

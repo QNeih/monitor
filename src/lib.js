@@ -160,3 +160,37 @@ export function syncTrip(trip) {
   if (!getAuth()?.token) return;
   (trip ? api('/trip', {}, { method: 'PUT', body: { trip } }) : api('/trip', {}, { method: 'DELETE' })).catch(() => {});
 }
+
+// --- Verbindungen ------------------------------------------------------------------------------
+
+export const tOf = (s) => s.rt ?? s.plan;
+export const ridesOf = (r) => r.legs.filter((l) => l.type === 'ride');
+export const routeDep = (r) => tOf(ridesOf(r)[0].stops[0]);
+export const routeArr = (r) => tOf(ridesOf(r).at(-1).stops.at(-1));
+const stopName = (s) => (s.place ? `${s.name}, ${s.place}` : s.name);
+
+// Sprung aus der ersten Fahrt einer Verbindung (gleiches Format wie beim Antippen einer Bahn im Haus).
+export function tripFromLeg(l, dest, extra = {}) {
+  const s = l.stops[0];
+  return {
+    stopId: s.id, stopName: stopName(s), line: l.line, direction: l.direction, platform: s.platform ? `Gleis ${s.platform}` : '',
+    plan: hhmm(s.plan), ts: tOf(s), selectedAt: Math.floor(nowS()), dest, countdown: true, invite: [], ...extra,
+  };
+}
+
+// Rückweg: die vorab gewählte Rückfahrt (trip.back) wird nach der Ankunft zum neuen Sprung, Ziel = Start.
+// selectedAt bleibt gleich, damit App und Worker denselben Sprung erzeugen (Benachrichtigungsstand bleibt).
+export const returnTrip = (trip) => ({
+  ...trip.back, selectedAt: trip.selectedAt, dest: { id: trip.stopId, name: trip.stopName },
+  invite: trip.invite || [], countdown: true, ret: true,
+});
+
+// "HH:MM" (Köln) → nächster solcher Zeitpunkt ab jetzt (heute oder morgen), Unix-Sekunden.
+const berlinClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+export function nextAt(hm, now = nowS()) {
+  const [h, m, s] = berlinClock.format(new Date(now * 1000)).split(':').map(Number);
+  const [th, tm] = hm.split(':').map(Number);
+  let ts = Math.floor(now) - (h * 3600 + m * 60 + s) + th * 3600 + tm * 60;
+  if (ts <= now) ts += 86400;
+  return ts;
+}
