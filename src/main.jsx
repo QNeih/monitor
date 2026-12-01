@@ -44,8 +44,14 @@ function App() {
     document.querySelector('meta[name="theme-color"]').content = getComputedStyle(r).getPropertyValue('--bg').trim();
   }, [settings]);
 
+  // Sprung beenden (Karte oder Knopf unten): einige Sekunden rückgängig machbar; aus dem Haus gewählt → zurück ins Haus.
+  const [undo, setUndo] = useState(null);
+  useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 6000); return () => clearTimeout(t); }, [undo]);
+  const resetTrip = () => { if (!trip) return; setUndo(trip); setTripRaw(null); if (trip.src === 'home') setTab('home'); };
+  const undoReset = () => { const t = undo; setUndo(null); if (t) { setTripLocal(t); syncTrip(t); setTab('jump'); } }; // direkt, damit das Ziel nicht doppelt gezählt wird
+
   const pickTrip = ({ stop, dep }) => {
-    setTripRaw({ stopId: stop.id, stopName: stop.name, line: dep.line, direction: dep.direction, platform: dep.platform, plan: dep.plan, ts: dep.ts, selectedAt: Math.floor(nowS()), dest: null, countdown: true, invite: [] });
+    setTripRaw({ src: 'home', stopId: stop.id, stopName: stop.name, line: dep.line, direction: dep.direction, platform: dep.platform, plan: dep.plan, ts: dep.ts, selectedAt: Math.floor(nowS()), dest: null, countdown: true, invite: [] });
     setTab('jump');
   };
 
@@ -58,11 +64,17 @@ function App() {
     <>
       <main>
         {tab === 'home' && <Home onPickTrip={pickTrip} trip={expired ? null : trip} />}
-        {tab === 'jump' && <Jump trip={expired ? null : trip} setTrip={setTripRaw} onHome={() => setTab('home')} />}
+        {tab === 'jump' && <Jump trip={expired ? null : trip} setTrip={setTripRaw} onHome={() => setTab('home')} onReset={resetTrip} />}
         {tab === 'settings' && <Settings settings={settings} setSettings={setSettings} />}
       </main>
       {follow && <Follow owner={follow} onClose={() => setFollow(null)} />}
-      {update && (
+      {undo && (
+        <div className="update" role="status">
+          <span>Sprung beendet</span>
+          <button type="button" onClick={undoReset}>Rückgängig</button>
+        </div>
+      )}
+      {update && !undo && (
         <div className="update" role="status">
           <span>Neue Version verfügbar</span>
           <button type="button" onClick={applyUpdate}>Aktualisieren</button>

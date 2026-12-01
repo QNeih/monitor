@@ -28,7 +28,7 @@ function match(routes, trip) {
 
 const t = (s) => s.rt ?? s.plan;
 
-export default function Jump({ trip, setTrip, onHome }) {
+export default function Jump({ trip, setTrip, onHome, onReset }) {
   const now = useNow();
   const [arrival, setArrival] = useState(null); // Ankunft am Ziel (aus der Verbindung), für die Kopfkarte
   useEffect(() => setArrival(null), [trip?.dest?.id]);
@@ -48,6 +48,7 @@ export default function Jump({ trip, setTrip, onHome }) {
           )}
         </span>
         {!c.past && <span className="count"><small>in</small><b>{c.text}</b><small>{c.unit}</small></span>}
+        <button type="button" className="x reset" onClick={onReset} aria-label="Sprung zurücksetzen" title="Sprung zurücksetzen"><Undo /></button>
       </div>
 
       {!trip.dest && <StopSearch label="Ziel auswählen" placeholder="Wohin? (auch mit Umstieg)" onPick={(s) => setTrip({ ...trip, dest: { id: s.id, name: s.name } })} />}
@@ -59,7 +60,7 @@ export default function Jump({ trip, setTrip, onHome }) {
       <Notify trip={trip} setTrip={setTrip} />
 
       <p className="hint small">Setzt sich automatisch zurück am {day(trip.selectedAt + TRIP_TTL)}, {hhmm(trip.selectedAt + TRIP_TTL)}.</p>
-      <button type="button" className="ghost" onClick={() => setTrip(null)}>Sprung beenden</button>
+      <button type="button" className="ghost" onClick={onReset}>Sprung beenden</button>
     </section>
   );
 }
