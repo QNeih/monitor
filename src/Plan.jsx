@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, countdown, hhmm, nextAt, nowS, ridesOf, routeArr, routeDep, shortName, tOf, tripFromLeg, useNow, useStored } from './lib.js';
 import StopSearch from './StopSearch.jsx';
 import { Undo } from './icons.jsx';
@@ -15,34 +15,54 @@ export default function Plan({ setTrip }) {
 }
 
 const soon = (min) => hhmm(Math.ceil((nowS() + min * 60) / 300) * 300);
+const inMin = (ts, now) => { const m = Math.round((ts - now) / 60); return m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
 
-// Von (alle Haus-Haltestellen oder eine beliebige) → Ziel, Ankunft bis / Abfahrt ab.
-// back: Rückweg zu fixedDest (Abfahrt ab jetzt, Von muss gewählt werden); der Sprung endet still nach der Ankunft.
+// Von (Haus-Haltestellen als Chips, gemerkt je Ziel, plus eine beliebige) → Ziel, Ankunft bis / Abfahrt ab.
+// back: Rückweg zu fixedDest (Haus-Chips aus, Suche offen, Abfahrt jetzt); der Sprung endet still nach der Ankunft.
 export function Planner({ setTrip, fixedDest, back = false, invite = [], onCancel }) {
   const [stops, setStops] = useStored('stops', []);
-  const [from, setFrom] = useState(back || !stops.length ? 'pick' : 'all'); // 'all' | 'pick' | {id, name}
+  const [offByDest, setOffByDest] = useStored('planOff', {}); // Ziel-ID → abgewählte Haus-Haltestellen
   const [destSel, setDest] = useState(null);
   const dest = fixedDest || destSel;
+  const haus = stops.filter((s) => s.id !== dest?.id);
+  const [off, setOff] = useState(() => (back ? stops.map((s) => s.id) : []));
+  const [extra, setExtra] = useState(null); // beliebige Start-Haltestelle („Andere …“)
+  const [picking, setPicking] = useState(back || !stops.length);
   const [mode, setMode] = useState(back ? 'dep' : 'arr'); // 'arr' = Ankunft bis, 'dep' = Abfahrt ab
-  const [time, setTime] = useState(() => (back ? hhmm(nowS()) : soon(30)));
+  const [time, setTime] = useState(() => (back ? null : soon(30))); // null = jetzt (nur bei Abfahrt ab)
   const [sort, setSort] = useStored('planSort', 'best'); // 'best' = späteste Abfahrt (arr) / früheste Ankunft (dep), 'few' = wenigste Umstiege
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
   const now = useNow();
-  const target = /^\d\d:\d\d$/.test(time) ? nextAt(time, now) : null;
-  const tomorrow = target && target - now > 20 * 3600;
-  const origins = from === 'all' ? stops : typeof from === 'object' ? [from] : [];
+  const target = time ? nextAt(time, now) : now;
+  const tomorrow = time && target - now > 20 * 3600;
+
+  // Gemerkte Auswahl für dieses Ziel übernehmen. Ohne gemerkte: beim ersten Ziel die schon getroffene Auswahl
+  // übernehmen und merken, beim Wechsel von einem anderen Ziel wieder alle an.
+  const hadDest = useRef(false);
+  useLayoutEffect(() => {
+    if (!dest || back) return;
+    if (offByDest[dest.id]) setOff(offByDest[dest.id]);
+    else if (!hadDest.current && off.length) setOffByDest((m) => ({ ...m, [dest.id]: off }));
+    else setOff([]);
+    hadDest.current = true;
+  }, [dest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = (id) => {
+    const next = off.includes(id) ? off.filter((x) => x !== id) : [...off, id];
+    setOff(next);
+    if (dest && !back) setOffByDest((m) => ({ ...m, [dest.id]: next }));
+  };
+
+  const origins = [...haus.filter((s) => !off.includes(s.id)), ...(extra && extra.id !== dest?.id && !stops.some((s) => s.id === extra.id && !off.includes(s.id)) ? [extra] : [])];
   const okey = origins.map((s) => s.id).join(',');
 
   useEffect(() => {
-    if (!dest || !okey || !/^\d\d:\d\d$/.test(time)) { setRes(null); return; }
+    if (!dest || !okey) { setRes(null); return; }
     let live = true;
     setRes(null); setErr('');
     const tm = setTimeout(async () => {
-      const T = nextAt(time);
-      const list = origins.filter((s) => s.id !== dest.id);
-      if (!list.length) { setErr('Start und Ziel sind gleich'); setRes([]); return; }
-      const all = await Promise.allSettled(list.map((s) => api('/route', { from: s.id, to: dest.id, t: T, arr: mode === 'arr' ? 1 : null })));
+      const T = time ? nextAt(time) : Math.floor(nowS());
+      const all = await Promise.allSettled(origins.map((s) => api('/route', { from: s.id, to: dest.id, t: T, arr: mode === 'arr' ? 1 : null })));
       if (!live) return;
       if (all.every((x) => x.status === 'rejected')) { setErr(all[0]?.reason?.message || 'keine Verbindung'); setRes([]); return; }
       const best = new Map(); // gleiche erste Fahrt ab mehreren Haltestellen nur einmal
@@ -67,41 +87,46 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
     const first = mode === 'arr' ? (a, b) => routeDep(b) - routeDep(a) : (a, b) => routeArr(a) - routeArr(b) || routeDep(b) - routeDep(a);
     return res.slice().sort(sort === 'few' ? (a, b) => ridesOf(a).length - ridesOf(b).length || first(a, b) : first);
   }, [res, sort, mode]);
+  const shown = list?.filter((r) => routeDep(r) >= now - 30).slice(0, 8);
 
-  const switchMode = (m) => { if (m === mode) return; setMode(m); setTime(m === 'arr' ? soon(30) : hhmm(nowS())); };
-  const custom = typeof from === 'object' ? from : null;
-  const saved = custom && stops.some((s) => s.id === custom.id);
+  const switchMode = (m) => { if (m === mode) return; setMode(m); setTime(m === 'arr' ? soon(30) : null); };
+  const extraSaved = extra && stops.some((s) => s.id === extra.id);
 
   return (
     <div className="planner">
-      {from === 'pick'
-        ? (
-          <>
-            <StopSearch label="Von" placeholder={back ? 'Wo bist du gerade?' : 'Start-Haltestelle'} autoFocus={back} onPick={(s) => setFrom({ id: s.id, name: s.name })} />
-            {stops.length > 0 && !back && <button type="button" className="link" onClick={() => setFrom('all')}>Alle Haus-Haltestellen</button>}
-          </>
-        )
-        : (
-          <div className="dest">
-            <span>Von <b>{custom ? shortName(custom.name) : stops.length === 1 ? shortName(stops[0].name) : 'allen Haus-Haltestellen'}</b></span>
-            <button type="button" className="x" onClick={() => setFrom('pick')} aria-label="Start ändern" title="Start ändern"><Undo /></button>
-          </div>
+      <div className="lbl">Von</div>
+      <div className="chips">
+        {haus.map((s) => (
+          <button key={s.id} type="button" className={`chip${off.includes(s.id) ? '' : ' on'}`} aria-pressed={!off.includes(s.id)} onClick={() => toggle(s.id)}>
+            {off.includes(s.id) ? '' : '✓ '}{shortName(s.name)}
+          </button>
+        ))}
+        {extra && !extraSaved && (
+          <button type="button" className="chip on" onClick={() => setExtra(null)} title="Entfernen">{shortName(extra.name)} ✕</button>
         )}
-      {custom && !saved && (
-        <button type="button" className="link" onClick={() => setStops((l) => (l.some((x) => x.id === custom.id) ? l : [...l, { id: custom.id, name: custom.name }]))}>
-          + {shortName(custom.name)} zu Haus hinzufügen
+        {!picking && <button type="button" className="chip add" onClick={() => setPicking(true)}>+ Andere …</button>}
+      </div>
+      {picking && (
+        <StopSearch placeholder={back ? 'Wo bist du gerade?' : 'Andere Start-Haltestelle'} autoFocus={back || stops.length > 0}
+          onPick={(s) => {
+            const h = stops.find((x) => x.id === s.id);
+            if (h) { if (off.includes(h.id)) toggle(h.id); } else setExtra({ id: s.id, name: s.name });
+            setPicking(false);
+          }} />
+      )}
+      {extra && !extraSaved && (
+        <button type="button" className="link" onClick={() => setStops((l) => (l.some((x) => x.id === extra.id) ? l : [...l, { id: extra.id, name: extra.name }]))}>
+          + {shortName(extra.name)} zu Haus hinzufügen
         </button>
       )}
-      {custom && saved && <p className="hint">{shortName(custom.name)} ist im Haus gespeichert.</p>}
 
       {fixedDest
         ? <div className="dest"><span>Nach <b>{shortName(fixedDest.name)}</b></span></div>
         : destSel
           ? (
-            <div className="dest">
-              <span>Ziel <b>{shortName(destSel.name)}</b></span>
-              <button type="button" className="x" onClick={() => setDest(null)} aria-label="Ziel ändern" title="Ziel ändern"><Undo /></button>
-            </div>
+            <button type="button" className="dest card-btn" onClick={() => setDest(null)} title="Ziel zurücksetzen">
+              <span>Ziel <b>{shortName(destSel.name)}</b></span><span className="x" aria-hidden="true"><Undo /></span>
+            </button>
           )
           : <StopSearch label="Wohin?" placeholder="Ziel-Haltestelle" onPick={(s) => setDest({ id: s.id, name: s.name })} />}
 
@@ -109,11 +134,16 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
         <button type="button" className={mode === 'arr' ? 'on' : ''} onClick={() => switchMode('arr')}>Ankunft bis</button>
         <button type="button" className={mode === 'dep' ? 'on' : ''} onClick={() => switchMode('dep')}>Abfahrt ab</button>
       </div>
-      <label className="field">
-        <span>{mode === 'arr' ? 'Ankunft spätestens' : 'Abfahrt frühestens'}{tomorrow && ' (morgen)'}</span>
-        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} required />
-      </label>
+      <div className="timerow">
+        <label className="timebtn">
+          <span className="tl">{mode === 'arr' ? 'Ankunft spätestens' : 'Abfahrt frühestens'}</span>
+          <span className="tv">{time ? <><b>{time}</b> · {tomorrow ? 'morgen' : inMin(target, now)}</> : <b>jetzt</b>}</span>
+          <input type="time" value={time || hhmm(now)} onChange={(e) => setTime(e.target.value || null)} aria-label="Uhrzeit wählen" />
+        </label>
+        {mode === 'dep' && time && <button type="button" className="link" onClick={() => setTime(null)}>jetzt</button>}
+      </div>
 
+      {dest && !origins.length && <p className="hint">Wähle mindestens eine Start-Haltestelle.</p>}
       {dest && origins.length > 0 && (
         <>
           <div className="seg" role="group" aria-label="Sortierung">
@@ -121,10 +151,10 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
             <button type="button" className={sort === 'few' ? 'on' : ''} onClick={() => setSort('few')}>Wenigste Umstiege</button>
           </div>
           {!list && <p className="hint pad">Suche Verbindungen ab {origins.length === 1 ? shortName(origins[0].name) : `${origins.length} Haltestellen`} …</p>}
-          {list && !list.length && <p className="banner">Keine Verbindung gefunden{err && ` (${err})`}.</p>}
-          {list?.length > 0 && (
+          {list && !shown.length && <p className="banner">Keine Verbindung gefunden{err && ` (${err})`}.</p>}
+          {shown?.length > 0 && (
             <ul className={`cards${back ? ' compact' : ''}`}>
-              {list.slice(0, 8).map((r, i) => (
+              {shown.map((r, i) => (
                 <RouteCard key={i} r={r} now={now} onClick={() => setTrip(tripFromLeg(ridesOf(r)[0], dest, back ? { ret: true, invite } : {}))} />
               ))}
             </ul>
