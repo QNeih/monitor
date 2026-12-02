@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { api, countdown, hhmm, nextAt, nowS, ridesOf, routeArr, routeDep, shortName, tOf, topDests, tripFromLeg, useNow, useStored } from './lib.js';
 import StopSearch from './StopSearch.jsx';
 import { Paws, Undo } from './icons.jsx';
@@ -49,7 +49,8 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   const [destSel, setDest] = useState(null);
   const dest = fixedDest || destSel;
   const haus = stops.filter((s) => s.id !== dest?.id);
-  const [off, setOff] = useState(() => (back ? stops.map((s) => s.id) : []));
+  const [lastOff, setLastOff] = useStored('planOffLast', []); // zuletzt gewählte Auswahl (gilt, solange das Ziel keine eigene hat)
+  const [off, setOff] = useState(() => (back ? stops.map((s) => s.id) : lastOff));
   const [extra, setExtra] = useState(null); // beliebige Start-Haltestelle („Andere …“)
   const [picking, setPicking] = useState(back || !stops.length);
   const [mode, setMode] = useState(back ? 'dep' : 'arr'); // 'arr' = Ankunft bis, 'dep' = Abfahrt ab
@@ -61,20 +62,17 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   const target = time ? nextAt(time, now) : now;
   const tomorrow = time && target - now > 20 * 3600;
 
-  // Gemerkte Auswahl für dieses Ziel übernehmen. Ohne gemerkte: beim ersten Ziel die schon getroffene Auswahl
-  // übernehmen und merken, beim Wechsel von einem anderen Ziel wieder alle an.
-  const hadDest = useRef(false);
+  // Gemerkte Auswahl für dieses Ziel übernehmen, sonst die zuletzt gewählte behalten.
   useLayoutEffect(() => {
     if (!dest || back) return;
     if (offByDest[dest.id]) setOff(offByDest[dest.id]);
-    else if (!hadDest.current && off.length) setOffByDest((m) => ({ ...m, [dest.id]: off }));
-    else setOff([]);
-    hadDest.current = true;
   }, [dest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (id) => {
     const next = off.includes(id) ? off.filter((x) => x !== id) : [...off, id];
     setOff(next);
-    if (dest && !back) setOffByDest((m) => ({ ...m, [dest.id]: next }));
+    if (back) return;
+    setLastOff(next);
+    if (dest) setOffByDest((m) => ({ ...m, [dest.id]: next }));
   };
 
   const origins = [...haus.filter((s) => !off.includes(s.id)), ...(extra && extra.id !== dest?.id && !stops.some((s) => s.id === extra.id && !off.includes(s.id)) ? [extra] : [])];
