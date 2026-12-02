@@ -57,6 +57,7 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   const [timeOpen, setTimeOpen] = useState(false);
   const [mode, setMode] = useState('dep'); // 'arr' = Ankunft bis, 'dep' = Abfahrt ab
   const [time, setTime] = useState(null); // null = jetzt (nur bei Abfahrt ab)
+  const [autoArr, setAutoArr] = useState(false); // Ankunft bis ohne Ergebnisse gewählt: Zeit = früheste Ankunft, sobald bekannt
   const [sort, setSort] = useStored('planSort', 'best'); // 'best' = späteste Abfahrt (arr) / früheste Ankunft (dep), 'few' = wenigste Umstiege
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
@@ -87,6 +88,13 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
     const tm = setTimeout(async () => {
       const T = time ? nextAt(time) : Math.floor(nowS());
       const fetchAll = (arr, t) => Promise.allSettled(origins.map((s) => api('/route', { from: s.id, to: dest.id, t, arr: arr ? 1 : null })));
+      // Ankunft bis, Zeit noch offen: früheste Ankunft ab jetzt suchen und als Zeit setzen (sucht dann erneut).
+      if (mode === 'arr' && autoArr) {
+        const first = dedupe(await fetchAll(false, Math.floor(nowS())), () => true);
+        if (!live) return;
+        setAutoArr(false);
+        if (first.length) { setTime(hhmm(Math.min(...first.map(routeArr)))); return; }
+      }
       let all = await fetchAll(mode === 'arr', T);
       if (!live) return;
       if (all.every((x) => x.status === 'rejected')) { setErr(all[0]?.reason?.message || 'keine Verbindung'); setRes([]); return; }
@@ -100,7 +108,7 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
       setRes(found);
     }, 400);
     return () => { live = false; clearTimeout(tm); };
-  }, [dest?.id, okey, time, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dest?.id, okey, time, mode, autoArr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = useMemo(() => {
     if (!res) return null;
@@ -111,8 +119,16 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   const shown = list?.filter((r) => routeDep(r) >= now - 30).slice(0, 8);
 
   const openTime = () => { setTimeOpen(true); setMode('dep'); setTime(soon(30)); };
-  const closeTime = () => { setTimeOpen(false); setMode('dep'); setTime(null); };
-  const switchMode = (m) => { if (m === mode) return; setMode(m); setTime((x) => x || soon(30)); };
+  const closeTime = () => { setTimeOpen(false); setMode('dep'); setTime(null); setAutoArr(false); };
+  // Ankunft bis: Standard = früheste Ankunft der gezeigten Verbindungen (sonst sobald ein Ziel da ist).
+  const switchMode = (m) => {
+    if (m === mode) return;
+    setMode(m);
+    if (m === 'arr') {
+      if (shown?.length) { setTime(hhmm(Math.min(...shown.map(routeArr)))); setAutoArr(false); }
+      else { setTime((x) => x || soon(30)); setAutoArr(true); }
+    } else { setAutoArr(false); setTime((x) => x || soon(30)); }
+  };
   const extraSaved = extra && stops.some((s) => s.id === extra.id);
   const frequent = useMemo(() => (fixedDest ? [] : topDests(3, stops.map((s) => s.id))), [fixedDest, stops, destSel]); // häufigste Ziele, ohne Haus-Haltestellen
 
@@ -173,8 +189,8 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
             </div>
             <div className="timerow">
               <label className="timebtn">
-                <span className="tv">{time ? <><b>{time}</b> · {tomorrow ? 'morgen' : inMin(target, now)}</> : <b>jetzt</b>}</span>
-                <input type="time" value={time || hhmm(now)} onChange={(e) => setTime(e.target.value || null)} aria-label="Uhrzeit wählen" />
+                <span className="tv">{autoArr ? <b>frühestmöglich</b> : time ? <><b>{time}</b> · {tomorrow ? 'morgen' : inMin(target, now)}</> : <b>jetzt</b>}</span>
+                <input type="time" value={time || hhmm(now)} onChange={(e) => { setAutoArr(false); setTime(e.target.value || null); }} aria-label="Uhrzeit wählen" />
               </label>
               <button type="button" className="x" onClick={closeTime} aria-label="Zeit zurücksetzen (ab jetzt)" title="Ab jetzt"><Undo /></button>
             </div>
@@ -205,6 +221,8 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   );
 }
 
+const dur = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+
 export function RouteCard({ r, now, onClick, sel }) {
   const rides = ridesOf(r), l = rides[0], s = l.stops[0];
   const late = s.rt && hhmm(s.rt) !== hhmm(s.plan);
@@ -218,7 +236,7 @@ export function RouteCard({ r, now, onClick, sel }) {
           <span className="dir">{walk && <span className="steps"><Paws />{walk.minutes ? ` ${walk.minutes} min` : ''} · </span>}ab {shortName(s.name)}{s.platform && ` · Gleis ${s.platform}`}{r.alts?.length > 0 && ` (auch ${r.alts.join(', ')})`}</span>
           <span className="times">
             <b className={late ? 'late' : s.rt ? 'rt' : ''}>{hhmm(tOf(s))}</b>{late && <s>{hhmm(s.plan)}</s>}
-            <small>an {hhmm(routeArr(r))} · {rides.length > 1 ? `${rides.length - 1}× umsteigen` : 'direkt'}</small>
+            <small>an {hhmm(routeArr(r))} · {dur(routeArr(r) - tOf(s))} · {rides.length > 1 ? `${rides.length - 1}× umsteigen` : 'direkt'}</small>
           </span>
         </span>
         <span className="count">{!c.past && <small>in</small>}<b>{c.text}</b>{c.unit && <small>{c.unit}</small>}</span>
