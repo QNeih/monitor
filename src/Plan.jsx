@@ -14,8 +14,6 @@ export default function Plan({ setTrip }) {
   );
 }
 
-const soon = (min) => hhmm(Math.ceil((nowS() + min * 60) / 300) * 300);
-const inMin = (ts, now) => { const m = Math.round((ts - now) / 60); return m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
 
 // Dieselbe Bahn ab mehreren Haltestellen (gleiche Linie, Richtung, gleicher Ausstieg der ersten Fahrt) nur einmal:
 // frühere Ankunft, dann weniger Umstiege, dann die Haltestelle weiter oben im Haus (= Priorität).
@@ -53,11 +51,9 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   const [off, setOff] = useState(() => (back ? stops.map((s) => s.id) : lastOff));
   const [extra, setExtra] = useState(null); // beliebige Start-Haltestelle („Andere …“)
   const [picking, setPicking] = useState(back || !stops.length);
-  // Standard: ab jetzt, früheste Ankunft. Zeit (Ankunft bis / Abfahrt ab) nur als aufklappbarer Filter.
-  const [timeOpen, setTimeOpen] = useState(false);
+  // Standard: ab jetzt, früheste Ankunft. „Abfahrt ab …“ / „Ankunft bis …“ als Chips, die direkt die Uhrzeit-Auswahl öffnen.
   const [mode, setMode] = useState('dep'); // 'arr' = Ankunft bis, 'dep' = Abfahrt ab
   const [time, setTime] = useState(null); // null = jetzt (nur bei Abfahrt ab)
-  const [autoArr, setAutoArr] = useState(false); // Ankunft bis ohne Ergebnisse gewählt: Zeit = früheste Ankunft, sobald bekannt
   const [sort, setSort] = useStored('planSort', 'best'); // 'best' = späteste Abfahrt (arr) / früheste Ankunft (dep), 'few' = wenigste Umstiege
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
@@ -88,13 +84,6 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
     const tm = setTimeout(async () => {
       const T = time ? nextAt(time) : Math.floor(nowS());
       const fetchAll = (arr, t) => Promise.allSettled(origins.map((s) => api('/route', { from: s.id, to: dest.id, t, arr: arr ? 1 : null })));
-      // Ankunft bis, Zeit noch offen: früheste Ankunft ab jetzt suchen und als Zeit setzen (sucht dann erneut).
-      if (mode === 'arr' && autoArr) {
-        const first = dedupe(await fetchAll(false, Math.floor(nowS())), () => true);
-        if (!live) return;
-        setAutoArr(false);
-        if (first.length) { setTime(hhmm(Math.min(...first.map(routeArr)))); return; }
-      }
       let all = await fetchAll(mode === 'arr', T);
       if (!live) return;
       if (all.every((x) => x.status === 'rejected')) { setErr(all[0]?.reason?.message || 'keine Verbindung'); setRes([]); return; }
@@ -108,7 +97,7 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
       setRes(found);
     }, 400);
     return () => { live = false; clearTimeout(tm); };
-  }, [dest?.id, okey, time, mode, autoArr]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dest?.id, okey, time, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = useMemo(() => {
     if (!res) return null;
@@ -118,17 +107,8 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   }, [res, sort, mode]);
   const shown = list?.filter((r) => routeDep(r) >= now - 30).slice(0, 8);
 
-  const openTime = (t) => { setTimeOpen(true); setMode('dep'); setTime(t); };
-  const closeTime = () => { setTimeOpen(false); setMode('dep'); setTime(null); setAutoArr(false); };
-  // Ankunft bis: Standard = früheste Ankunft der gezeigten Verbindungen (sonst sobald ein Ziel da ist).
-  const switchMode = (m) => {
-    if (m === mode) return;
-    setMode(m);
-    if (m === 'arr') {
-      if (shown?.length) { setTime(hhmm(Math.min(...shown.map(routeArr)))); setAutoArr(false); }
-      else { setTime((x) => x || soon(30)); setAutoArr(true); }
-    } else { setAutoArr(false); setTime((x) => x || soon(30)); }
-  };
+  const pickTime = (m, v) => { if (!v) return; setMode(m); setTime(v); };
+  const timeNow = () => { setMode('dep'); setTime(null); };
   const extraSaved = extra && stops.some((s) => s.id === extra.id);
   const frequent = useMemo(() => (fixedDest ? [] : topDests(3, stops.map((s) => s.id))), [fixedDest, stops, destSel]); // häufigste Ziele, ohne Haus-Haltestellen
 
@@ -160,17 +140,18 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
         </button>
       )}
 
+      <div className="lbl">Nach</div>
       {fixedDest
-        ? <div className="dest"><span>Nach <b>{shortName(fixedDest.name)}</b></span></div>
+        ? <div className="dest"><b>{shortName(fixedDest.name)}</b></div>
         : destSel
           ? (
             <button type="button" className="dest card-btn" onClick={() => setDest(null)} title="Ziel zurücksetzen">
-              <span>Ziel <b>{shortName(destSel.name)}</b></span><span className="x" aria-hidden="true"><Undo /></span>
+              <b>{shortName(destSel.name)}</b><span className="x" aria-hidden="true"><Undo /></span>
             </button>
           )
           : (
             <>
-              <StopSearch label="Wohin?" placeholder="Ziel-Haltestelle" onPick={(s) => setDest({ id: s.id, name: s.name })} />
+              <StopSearch placeholder="Ziel-Haltestelle" onPick={(s) => setDest({ id: s.id, name: s.name })} />
               {frequent.length > 0 && (
                 <div className="chips freq">
                   {frequent.map((d) => <button key={d.id} type="button" className="chip" onClick={() => setDest({ id: d.id, name: d.name })}>{shortName(d.name)}</button>)}
@@ -179,34 +160,25 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
             </>
           )}
 
-      {!timeOpen
-        ? (
-          // Antippen öffnet direkt die Uhrzeit-Auswahl; erst eine gewählte Zeit klappt den Filter auf (Abfahrt ab).
-          <label className="chip add timechip">
-            Ab jetzt · Zeit wählen …
-            <input type="time" value="" onChange={(e) => e.target.value && openTime(e.target.value)} aria-label="Abfahrtszeit wählen" />
-          </label>
-        )
-        : (
-          <div className="timebox">
-            <div className="seg" role="group" aria-label="Zeit">
-              <button type="button" className={mode === 'dep' ? 'on' : ''} onClick={() => switchMode('dep')}>Abfahrt ab</button>
-              <button type="button" className={mode === 'arr' ? 'on' : ''} onClick={() => switchMode('arr')}>Ankunft bis</button>
-            </div>
-            <div className="timerow">
-              <label className="timebtn">
-                <span className="tv">{autoArr ? <b>frühestmöglich</b> : time ? <><b>{time}</b> · {tomorrow ? 'morgen' : inMin(target, now)}</> : <b>jetzt</b>}</span>
-                <input type="time" value={time || hhmm(now)} onChange={(e) => { setAutoArr(false); setTime(e.target.value || null); }} aria-label="Uhrzeit wählen" />
-              </label>
-              <button type="button" className="x" onClick={closeTime} aria-label="Zeit zurücksetzen (ab jetzt)" title="Ab jetzt"><Undo /></button>
-            </div>
-          </div>
-        )}
+      <div className="lbl">Wann</div>
+      <div className="chips" role="group" aria-label="Zeit">
+        <button type="button" className={`chip${time ? '' : ' on'}`} aria-pressed={!time} onClick={timeNow}>{time ? '' : '✓ '}Jetzt</button>
+        {[['dep', 'Abfahrt ab'], ['arr', 'Ankunft bis']].map(([m, txt]) => {
+          const on = time && mode === m;
+          return (
+            // Antippen öffnet direkt die Uhrzeit-Auswahl des Handys.
+            <label key={m} className={`chip timechip${on ? ' on' : ' add'}`}>
+              {on ? <>✓ {txt} {time}{tomorrow && ' (morgen)'}</> : `${txt} …`}
+              <input type="time" value={on ? time : ''} onChange={(e) => pickTime(m, e.target.value)} aria-label={`${txt}: Uhrzeit wählen`} />
+            </label>
+          );
+        })}
+      </div>
 
       {dest && !origins.length && <p className="hint">Wähle mindestens eine Start-Haltestelle.</p>}
       {dest && origins.length > 0 && (
         <>
-          <div className="seg" role="group" aria-label="Sortierung">
+          <div className="seg sort" role="group" aria-label="Sortierung">
             <button type="button" className={sort !== 'few' ? 'on' : ''} onClick={() => setSort('best')}>{mode === 'arr' ? 'Späteste Abfahrt' : 'Früheste Ankunft'}</button>
             <button type="button" className={sort === 'few' ? 'on' : ''} onClick={() => setSort('few')}>Wenigste Umstiege</button>
           </div>
