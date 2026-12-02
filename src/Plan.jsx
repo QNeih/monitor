@@ -109,6 +109,11 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
 
   const pickTime = (m, v) => { if (!v) return; setMode(m); setTime(v); };
   const timeNow = () => { setMode('dep'); setTime(null); };
+  // Gewählte Uhrzeit gerade vorbei (würde auf morgen springen): zurück auf „Jetzt“.
+  const justPassed = time && target - now > 23 * 3600;
+  useEffect(() => { if (justPassed) timeNow(); }, [justPassed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Ankunft bis: Standard = früheste mögliche Ankunft der gezeigten Verbindungen (mit Ziel).
+  const earliest = dest && mode === 'dep' && shown?.length ? hhmm(Math.min(...shown.map(routeArr))) : '';
   const extraSaved = extra && stops.some((s) => s.id === extra.id);
   const frequent = useMemo(() => (fixedDest ? [] : topDests(3, stops.map((s) => s.id))), [fixedDest, stops, destSel]); // häufigste Ziele, ohne Haus-Haltestellen
 
@@ -169,7 +174,8 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
             // Antippen öffnet direkt die Uhrzeit-Auswahl des Handys.
             <label key={m} className={`chip timechip${on ? ' on' : ' add'}`}>
               {on ? <>✓ {txt} {time}{tomorrow && ' (morgen)'}</> : `${txt} …`}
-              <input type="time" value={on ? time : ''} onChange={(e) => pickTime(m, e.target.value)} aria-label={`${txt}: Uhrzeit wählen`} />
+              <input type="time" value={on ? time : m === 'arr' ? earliest : ''} onClick={() => !on && m === 'arr' && earliest && pickTime('arr', earliest)}
+                onChange={(e) => pickTime(m, e.target.value)} aria-label={`${txt}: Uhrzeit wählen`} />
             </label>
           );
         })}
