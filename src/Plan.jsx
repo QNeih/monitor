@@ -110,9 +110,9 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   }, [res, sort, mode]);
   const shown = list?.filter((r) => routeDep(r) >= now - 30).slice(0, 8);
 
-  const openTime = () => { setTimeOpen(true); setMode('arr'); setTime(soon(30)); };
+  const openTime = () => { setTimeOpen(true); setMode('dep'); setTime(soon(30)); };
   const closeTime = () => { setTimeOpen(false); setMode('dep'); setTime(null); };
-  const switchMode = (m) => { if (m === mode) return; setMode(m); setTime(m === 'arr' ? soon(30) : null); };
+  const switchMode = (m) => { if (m === mode) return; setMode(m); setTime((x) => x || soon(30)); };
   const extraSaved = extra && stops.some((s) => s.id === extra.id);
   const frequent = useMemo(() => (fixedDest ? [] : topDests(3, stops.map((s) => s.id))), [fixedDest, stops, destSel]); // häufigste Ziele, ohne Haus-Haltestellen
 
@@ -168,8 +168,8 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
         : (
           <div className="timebox">
             <div className="seg" role="group" aria-label="Zeit">
-              <button type="button" className={mode === 'arr' ? 'on' : ''} onClick={() => switchMode('arr')}>Ankunft bis</button>
               <button type="button" className={mode === 'dep' ? 'on' : ''} onClick={() => switchMode('dep')}>Abfahrt ab</button>
+              <button type="button" className={mode === 'arr' ? 'on' : ''} onClick={() => switchMode('arr')}>Ankunft bis</button>
             </div>
             <div className="timerow">
               <label className="timebtn">
