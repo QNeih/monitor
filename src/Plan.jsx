@@ -17,6 +17,30 @@ export default function Plan({ setTrip }) {
 const soon = (min) => hhmm(Math.ceil((nowS() + min * 60) / 300) * 300);
 const inMin = (ts, now) => { const m = Math.round((ts - now) / 60); return m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
 
+// Dieselbe Bahn ab mehreren Haltestellen (gleiche Linie, Richtung, gleicher Ausstieg der ersten Fahrt) nur einmal:
+// frühere Ankunft, dann weniger Umstiege, dann die Haltestelle weiter oben im Haus (= Priorität).
+function dedupe(all, keep) {
+  const best = new Map();
+  const better = (r, o) => routeArr(r) - routeArr(o) || ridesOf(r).length - ridesOf(o).length || r.prio - o.prio;
+  all.forEach((x, oi) => {
+    if (x.status !== 'fulfilled') return;
+    for (const raw of x.value.routes) {
+      const l = ridesOf(raw)[0];
+      if (!l || routeDep(raw) < nowS() - 60 || !keep(raw)) continue;
+      const r = { ...raw, prio: oi, alts: [] };
+      const end = l.stops.at(-1);
+      const k = `${l.line}|${l.direction}|${end.id}|${end.plan}`;
+      const o = best.get(k);
+      if (!o) { best.set(k, r); continue; }
+      const [win, lose] = better(r, o) < 0 ? [r, o] : [o, r];
+      const ls = ridesOf(lose)[0].stops[0];
+      win.alts = [...new Set([...win.alts, ...lose.alts, ls.id !== ridesOf(win)[0].stops[0].id ? shortName(ls.name).replace(/\s*\([^)]*\)$/, '') : null].filter(Boolean))];
+      best.set(k, win);
+    }
+  });
+  return [...best.values()];
+}
+
 // Von (Haus-Haltestellen als Chips, gemerkt je Ziel, plus eine beliebige) → Ziel, Ankunft bis / Abfahrt ab.
 // back: Rückweg zu fixedDest (Haus-Chips aus, Suche offen, Abfahrt jetzt); der Sprung endet still nach der Ankunft.
 export function Planner({ setTrip, fixedDest, back = false, invite = [], onCancel }) {
@@ -62,38 +86,26 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
     setRes(null); setErr('');
     const tm = setTimeout(async () => {
       const T = time ? nextAt(time) : Math.floor(nowS());
-      const all = await Promise.allSettled(origins.map((s) => api('/route', { from: s.id, to: dest.id, t: T, arr: mode === 'arr' ? 1 : null })));
+      const fetchAll = (arr, t) => Promise.allSettled(origins.map((s) => api('/route', { from: s.id, to: dest.id, t, arr: arr ? 1 : null })));
+      let all = await fetchAll(mode === 'arr', T);
       if (!live) return;
       if (all.every((x) => x.status === 'rejected')) { setErr(all[0]?.reason?.message || 'keine Verbindung'); setRes([]); return; }
-      // Dieselbe Bahn ab mehreren Haltestellen (gleiche Linie, Richtung, gleicher Ausstieg der ersten Fahrt) nur einmal:
-      // frühere Ankunft, dann weniger Umstiege, dann die Haltestelle weiter oben im Haus (= Priorität).
-      const best = new Map();
-      const better = (r, o) => routeArr(r) - routeArr(o) || ridesOf(r).length - ridesOf(o).length || r.prio - o.prio;
-      all.forEach((x, oi) => {
-        if (x.status !== 'fulfilled') return;
-        for (const raw of x.value.routes) {
-          const l = ridesOf(raw)[0];
-          if (!l || routeDep(raw) < nowS() - 60) continue;
-          if (mode === 'arr' ? routeArr(raw) > T + 60 : routeDep(raw) < T - 60) continue;
-          const r = { ...raw, prio: oi, alts: [] };
-          const end = l.stops.at(-1);
-          const k = `${l.line}|${l.direction}|${end.id}|${end.plan}`;
-          const o = best.get(k);
-          if (!o) { best.set(k, r); continue; }
-          const [win, lose] = better(r, o) < 0 ? [r, o] : [o, r];
-          const ls = ridesOf(lose)[0].stops[0];
-          win.alts = [...new Set([...win.alts, ...lose.alts, ls.id !== ridesOf(win)[0].stops[0].id ? shortName(ls.name).replace(/\s*\([^)]*\)$/, '') : null].filter(Boolean))];
-          best.set(k, win);
-        }
-      });
-      setRes([...best.values()]);
+      let found = dedupe(all, (r) => (mode === 'arr' ? routeArr(r) <= T + 60 : routeDep(r) >= T - 60));
+      // Ankunft bis: schafft keine Bahn mehr die Zeit (Fahrt länger als bis dahin), die nächsten ab jetzt zeigen.
+      if (mode === 'arr' && !found.length) {
+        all = await fetchAll(false, Math.floor(nowS()));
+        if (!live) return;
+        found = dedupe(all, () => true).map((r) => ({ ...r, tooLate: true }));
+      }
+      setRes(found);
     }, 400);
     return () => { live = false; clearTimeout(tm); };
   }, [dest?.id, okey, time, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = useMemo(() => {
     if (!res) return null;
-    const first = mode === 'arr' ? (a, b) => routeDep(b) - routeDep(a) : (a, b) => routeArr(a) - routeArr(b) || routeDep(b) - routeDep(a);
+    const tooLate = res[0]?.tooLate;
+    const first = mode === 'arr' && !tooLate ? (a, b) => routeDep(b) - routeDep(a) : (a, b) => routeArr(a) - routeArr(b) || routeDep(b) - routeDep(a);
     return res.slice().sort(sort === 'few' ? (a, b) => ridesOf(a).length - ridesOf(b).length || first(a, b) : first);
   }, [res, sort, mode]);
   const shown = list?.filter((r) => routeDep(r) >= now - 30).slice(0, 8);
@@ -171,6 +183,7 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
           </div>
           {!list && <p className="hint pad">Suche Verbindungen ab {origins.length === 1 ? shortName(origins[0].name) : `${origins.length} Haltestellen`} …</p>}
           {list && !shown.length && <p className="banner">Keine Verbindung gefunden{err && ` (${err})`}.</p>}
+          {shown?.[0]?.tooLate && <p className="banner">Bis {time} schaffst du es nicht mehr. Früheste Ankunft: <b>{hhmm(Math.min(...shown.map(routeArr)))}</b>.</p>}
           {shown?.length > 0 && (
             <ul className={`cards${back ? ' compact' : ''}`}>
               {shown.map((r, i) => (

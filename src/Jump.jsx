@@ -28,6 +28,26 @@ function match(routes, trip) {
 
 const t = (s) => s.rt ?? s.plan;
 
+// Kopfkarte: oben Linie + Richtung (+ Zurücksetzen), darunter Ab/An mit der Zeit vorn (einzeilig) und der Countdown.
+export function TripCard({ line, direction, from, dep, depPlan, to, arr, arrPlan, count, onReset }) {
+  return (
+    <div className="tripcard">
+      <div className="tc-head">
+        <span className="line sm">{line}</span>
+        <span className="dir"><Arrow width="16" height="16" /><span>{direction}</span></span>
+        {onReset && <button type="button" className="x reset" onClick={onReset} aria-label="Sprung zurücksetzen" title="Sprung zurücksetzen"><Undo /></button>}
+      </div>
+      <div className="tc-body">
+        <span className="what">
+          <span className="sub"><b>{hhmm(dep)}</b>{depPlan && <s>{depPlan}</s>} ab {from}</span>
+          {to && arr && <span className="sub"><b>{hhmm(arr)}</b>{arrPlan && <s>{arrPlan}</s>} an {to}</span>}
+        </span>
+        {count && <span className="count"><small>in</small><b>{count.text}</b><small>{count.unit}</small></span>}
+      </div>
+    </div>
+  );
+}
+
 export default function Jump({ trip, setTrip, onHome, onReset }) {
   const now = useNow();
   const [arrival, setArrival] = useState(null); // Ankunft am Ziel (aus der Verbindung), für die Kopfkarte
@@ -38,18 +58,10 @@ export default function Jump({ trip, setTrip, onHome, onReset }) {
   return (
     <section className="page">
       {trip.ret && <h2 className="sec">Rückweg</h2>}
-      <div className="tripcard">
-        <span className="line">{trip.line}</span>
-        <span className="what">
-          <span className="dir"><Arrow width="16" height="16" />{trip.direction}</span>
-          <span className="sub">ab {shortName(trip.stopName)} · {hhmm(dep)}{hhmm(dep) !== trip.plan && <s> {trip.plan}</s>}</span>
-          {trip.dest && arrival && (
-            <span className="sub">an {shortName(trip.dest.name)} · {hhmm(t(arrival))}{arrival.rt && hhmm(arrival.rt) !== hhmm(arrival.plan) && <s> {hhmm(arrival.plan)}</s>}</span>
-          )}
-        </span>
-        {!c.past && <span className="count"><small>in</small><b>{c.text}</b><small>{c.unit}</small></span>}
-        <button type="button" className="x reset" onClick={onReset} aria-label="Sprung zurücksetzen" title="Sprung zurücksetzen"><Undo /></button>
-      </div>
+      <TripCard line={trip.line} direction={trip.direction}
+        from={shortName(trip.stopName)} dep={dep} depPlan={hhmm(dep) !== trip.plan && trip.plan}
+        to={trip.dest && arrival && shortName(trip.dest.name)} arr={arrival && t(arrival)} arrPlan={arrival?.rt && hhmm(arrival.rt) !== hhmm(arrival.plan) && hhmm(arrival.plan)}
+        count={!c.past && c} onReset={onReset} />
 
       <Contacts trip={trip} setTrip={setTrip} />
 

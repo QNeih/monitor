@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, countdown, hhmm, useNow, usePoll } from './lib.js';
-import { Arrow } from './icons.jsx';
+import { TripCard } from './Jump.jsx';
 import { Sheet } from './Home.jsx';
 
 // Mitverfolgen: die Fahrt eines Kontakts, nur lesen. Öffnet sich aus dessen Benachrichtigung.
@@ -33,14 +33,8 @@ export default function Follow({ owner, onClose }) {
       {d && !tr && <p className="hint">{name} ist gerade nicht unterwegs (oder hat dich zu dieser Fahrt nicht eingeladen).</p>}
       {tr && (
         <>
-          <div className="tripcard">
-            <span className="line">{tr.line}</span>
-            <span className="what">
-              <span className="dir"><Arrow width="16" height="16" />{tr.direction}</span>
-              <span className="sub">ab {tr.stopName} · {hhmm(tr.dep)}{hhmm(tr.dep) !== tr.plan && <s> {tr.plan}</s>}</span>
-              {tr.dest && tr.arrival && <span className="sub">an {tr.dest} · {hhmm(tr.arrival)}{late(tr.arrival, tr.arrivalPlan) && <s> {hhmm(tr.arrivalPlan)}</s>}</span>}
-            </span>
-          </div>
+          <TripCard line={tr.line} direction={tr.direction} from={tr.stopName} dep={tr.dep} depPlan={hhmm(tr.dep) !== tr.plan && tr.plan}
+            to={tr.dest} arr={tr.arrival} arrPlan={late(tr.arrival, tr.arrivalPlan) && hhmm(tr.arrivalPlan)} />
           <p className="follow-status">{status}{tr.ret && !arrived && ' · auf dem Rückweg'}</p>
           {tr.legs?.length > 1 && !arrived && (
             <ul className="follow-legs">
