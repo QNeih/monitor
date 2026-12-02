@@ -118,7 +118,7 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   }, [res, sort, mode]);
   const shown = list?.filter((r) => routeDep(r) >= now - 30).slice(0, 8);
 
-  const openTime = () => { setTimeOpen(true); setMode('dep'); setTime(soon(30)); };
+  const openTime = (t) => { setTimeOpen(true); setMode('dep'); setTime(t); };
   const closeTime = () => { setTimeOpen(false); setMode('dep'); setTime(null); setAutoArr(false); };
   // Ankunft bis: Standard = früheste Ankunft der gezeigten Verbindungen (sonst sobald ein Ziel da ist).
   const switchMode = (m) => {
@@ -180,7 +180,13 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
           )}
 
       {!timeOpen
-        ? <button type="button" className="chip add timechip" onClick={openTime}>Ab jetzt · Zeit wählen …</button>
+        ? (
+          // Antippen öffnet direkt die Uhrzeit-Auswahl; erst eine gewählte Zeit klappt den Filter auf (Abfahrt ab).
+          <label className="chip add timechip">
+            Ab jetzt · Zeit wählen …
+            <input type="time" value="" onChange={(e) => e.target.value && openTime(e.target.value)} aria-label="Abfahrtszeit wählen" />
+          </label>
+        )
         : (
           <div className="timebox">
             <div className="seg" role="group" aria-label="Zeit">
