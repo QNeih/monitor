@@ -4,6 +4,7 @@ import Home from './Home.jsx';
 import Jump, { TRIP_TTL } from './Jump.jsx';
 import Settings from './Settings.jsx';
 import Follow from './Follow.jsx';
+import Bubble from './Bubble.jsx';
 import { GearCat, HomeCat, JumpCat } from './icons.jsx';
 import { applyUpdate, nowS, recordDest, syncTrip, useStored, useUpdate } from './lib.js';
 import './styles.css';
@@ -67,6 +68,7 @@ function App() {
         {tab === 'jump' && <Jump trip={expired ? null : trip} setTrip={setTripRaw} onHome={() => setTab('home')} onReset={resetTrip} />}
         {tab === 'settings' && <Settings settings={settings} setSettings={setSettings} />}
       </main>
+      {!follow && <Bubble onOpen={setFollow} />}
       {follow && <Follow owner={follow} onClose={() => setFollow(null)} />}
       {undo && (
         <div className="update" role="status">

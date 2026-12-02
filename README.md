@@ -14,8 +14,8 @@ PWA für Live-Abfahrten im KVB-Netz (Köln). React + Vite, deployt über GitHub 
 
 Web Push vom Worker (Cron jede Minute), für angemeldete Nutzer mit aktivierten Benachrichtigungen:
 
-- an mich: Countdown ab 30 min vor der Abfahrt (jede Minute still ersetzt, Zahl auch als App-Badge), Umsteigen, gleich aussteigen (2 min vorher), angekommen mit der nächsten (oder vorab gewählten) Bahn zurück; der Rückweg endet ohne Nachricht an mich;
-- an eingeladene Kontakte (im Sprung angehakt, müssen die App installiert und sich mit derselben E-Mail angemeldet haben): losgefahren, neue Ankunftszeit (ab 3 min Abweichung), angekommen, zurück. Antippen öffnet „Mitverfolgen“: die Fahrt nur zum Ansehen, aktualisiert sich selbst.
+- an mich: Countdown ab 30 min vor der Abfahrt (Android: jede Minute still ersetzt, Zahl auch als App-Badge; iPhone ersetzt nicht und will zu jedem Push eine Nachricht: nur bei 10, 5 und 2 min und bei 2+ min Verschiebung), Umsteigen, gleich aussteigen (2 min vorher), angekommen mit der nächsten (oder vorab gewählten) Bahn zurück; der Rückweg endet ohne Nachricht an mich;
+- an eingeladene Kontakte (im Sprung angehakt, müssen die App installiert und sich mit derselben E-Mail angemeldet haben): losgefahren, neue Ankunftszeit (ab 3 min Abweichung), angekommen, zurück. Beim Einladen sofort „… plant eine Fahrt“. Antippen öffnet „Mitverfolgen“: die Fahrt nur zum Ansehen, aktualisiert sich selbst. Solange ein Kontakt unterwegs ist, zeigt die App eine verschiebbare Blase (Initiale + Ankunft), die am Rand einrastet.
 
 iPhone: nur als installierte App (Zum Home-Bildschirm, ab iOS 16.4).
 
@@ -30,6 +30,7 @@ Alles über den Cloudflare Worker `https://monitor.qneih.workers.dev` (Quelle: `
 | `/route?from=&to=&t=` | HTML der VRS-Verbindungsauskunft mit Zwischenhalten und Echtzeit, im Worker zu JSON geparst |
 | `/?i=<ID>` | alt: die zwei festen Monitore der Vorversion |
 | `/auth/google`, `/me`, `/contacts`, `/push`, `/trip` | Konto (Google-ID-Token → Sitzungstoken), Kontakte, Push-Abos, laufender Sprung; D1-Datenbank `monitor` |
+| `/following` | laufende Fahrten von Kontakten, zu denen ich eingeladen bin (Blase; ohne Rückwege) |
 | `/follow?owner=` | Fahrt eines Kontakts mitverfolgen (nur bestätigte, eingeladene Kontakte); Ziel der Kontakt-Benachrichtigungen (`?follow=` öffnet die Ansicht in der App) |
 | `/contacts/accept`, `/contacts/decline`, `/contacts/act` | Kontaktanfragen beantworten (in der App oder per Knopf in der Benachrichtigung). Kontakte gelten erst, wenn beide Seiten bestätigt haben |
 | `POST /tick` | Cron-Schritt sofort ausführen (Test) |

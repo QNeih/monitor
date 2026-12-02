@@ -18,6 +18,7 @@
 //   POST /push {subscription} · DELETE /push {endpoint} · POST /push/test
 //   GET|PUT|DELETE /trip                   laufender Sprung (für die Benachrichtigungen)
 //   GET  /follow?owner=<email>             Fahrt eines Kontakts mitverfolgen (nur bestätigte Kontakte, die eingeladen sind)
+//   GET  /following                        laufende Fahrten von Kontakten, zu denen ich eingeladen bin (für die Blase in der App; ohne Rückwege)
 //   POST /tick                             Cron-Schritt sofort ausführen (zum Testen; arbeitet nur gespeicherte Reisen ab)
 //
 // Bindings: DB (D1), VAPID_PRIVATE (JWK, geheim), VAPID_PUBLIC, SESSION_SECRET (geheim), GOOGLE_CLIENT_ID.
@@ -66,6 +67,7 @@ export default {
         case 'GET /trip': return await getTrip(env, await user(env, request));
         case 'PUT /trip': return await putTrip(env, await user(env, request), await body(request));
         case 'DELETE /trip': return await delTrip(env, await user(env, request));
+        case 'GET /following': return await following(env, await user(env, request));
         case 'GET /follow': return await follow(env, await user(env, request), (q.get('owner') || '').toLowerCase());
         case 'POST /tick': await tick(env); return json({ ok: true }); // Cron-Schritt sofort ausführen (Test)
         default: return json({ error: 'not found' }, 404);
@@ -432,6 +434,24 @@ async function putTrip(env, email, { trip }) {
     }
   }
   await env.DB.prepare('INSERT OR REPLACE INTO trips(owner, trip, state, updated) VALUES (?, ?, ?, ?)').bind(email, JSON.stringify(clean), JSON.stringify(state), now()).run();
+  // Neu Eingeladene (bei neuer Fahrt: alle) sofort benachrichtigen: „plant eine Fahrt“ bzw. „ist unterwegs“. Nicht bei Rückwegen.
+  if (!clean.ret && clean.invite.length) {
+    const o = old && JSON.parse(old.trip);
+    const same = o && o.stopId === clean.stopId && o.line === clean.line && o.plan === clean.plan && o.selectedAt === clean.selectedAt;
+    const fresh = clean.invite.filter((e) => !same || !(o.invite || []).includes(e));
+    if (fresh.length) {
+      const ok = (await env.DB.prepare(`SELECT c.email FROM contacts c JOIN contacts r ON r.owner = c.email AND r.email = c.owner WHERE c.owner = ? AND c.email IN (${fresh.map(() => '?').join(',')})`).bind(email, ...fresh).all()).results.map((r) => r.email);
+      if (ok.length) {
+        const who = (await env.DB.prepare('SELECT name FROM users WHERE email = ?').bind(email).first())?.name?.split(' ')[0] || email;
+        const dep = state.dep || clean.ts, gone = now() >= dep;
+        await pushTo(env, ok, {
+          title: gone ? `${who} ist unterwegs` : `${who} plant eine Fahrt`,
+          body: `${clean.line} → ${clean.direction} ab ${short(clean.stopName)} um ${hhmm(dep)}${clean.dest ? `, nach ${short(clean.dest.name)}` : ''}`,
+          tag: `trip-${email}`, url: `?follow=${encodeURIComponent(email)}`,
+        });
+      }
+    }
+  }
   return json({ ok: true });
 }
 function cleanLeg(b) {
@@ -504,6 +524,24 @@ async function follow(env, viewer, owner) {
   return json({ name, trip: out });
 }
 
+// Laufende Fahrten von Kontakten, zu denen ich eingeladen bin (Blase in der App). Ohne Rückwege; nach der Ankunft noch 2 min.
+async function following(env, viewer) {
+  const rows = (await env.DB.prepare(`SELECT t.owner, t.trip, t.state, u.name FROM trips t
+    JOIN contacts c ON c.owner = t.owner AND c.email = ?1 JOIN contacts r ON r.owner = ?1 AND r.email = t.owner
+    LEFT JOIN users u ON u.email = t.owner`).bind(viewer).all()).results;
+  const n = now(), list = [];
+  for (const row of rows) {
+    const trip = JSON.parse(row.trip), st = JSON.parse(row.state);
+    if (trip.ret || !trip.invite.map((e) => e.toLowerCase()).includes(viewer)) continue;
+    if (n - trip.selectedAt > TRIP_TTL) continue;
+    const dep = st.dep || trip.ts, arrived = st.arrived || (st.arrival && n >= st.arrival);
+    if (arrived && n - (st.arrival || 0) > 120) continue;
+    if (!trip.dest && n > dep + 120) continue; // ohne Ziel: nur bis kurz nach der Abfahrt
+    list.push({ owner: row.owner, name: (row.name || row.owner).split(' ')[0], line: trip.line, dep, departed: n >= dep, arrival: st.arrival || null, arrived: !!arrived, dest: trip.dest ? short(trip.dest.name) : null });
+  }
+  return json({ trips: list });
+}
+
 async function step(env, owner, trip, st) {
   const n = now();
   const save = () => env.DB.prepare('UPDATE trips SET state = ?, updated = ? WHERE owner = ?').bind(JSON.stringify(st), n, owner).run();
@@ -533,16 +571,24 @@ async function step(env, owner, trip, st) {
       // Neu senden, wenn sich die Minuten ODER die (verspätete) Abfahrtszeit ändern:
       // bei wachsender Verspätung bleiben die Minuten bis zur Abfahrt oft gleich.
       // erst ab 30 min vor der Abfahrt (geplante Sprünge können Stunden vorher angelegt werden)
+      const delay = Math.round((Math.floor(dep / 60) * 60 - planTs(trip)) / 60);
+      const late = delay > 0 ? ` · +${delay} min (Plan ${trip.plan})` : hhmm(dep) !== trip.plan ? ` (Plan ${trip.plan})` : '';
+      const msg = (silent) => ({ title: `${trip.line} → ${trip.direction} in ${min} min`, body: `ab ${short(trip.stopName)} um ${hhmm(dep)}${late}`, tag: 'countdown', silent, badge: min, ttl: 60 });
+      // Android: jede Minute still ersetzt
       if (trip.countdown && dep - n <= 1800 && (min !== st.lastMin || hhmm(dep) !== st.lastDep)) {
-        const delay = Math.round((Math.floor(dep / 60) * 60 - planTs(trip)) / 60);
-        const late = delay > 0 ? ` · +${delay} min (Plan ${trip.plan})` : hhmm(dep) !== trip.plan ? ` (Plan ${trip.plan})` : '';
-        await pushTo(env, [owner], {
-          title: `${trip.line} → ${trip.direction} in ${min} min`,
-          body: `ab ${short(trip.stopName)} um ${hhmm(dep)}${late}`,
-          tag: 'countdown', silent: true, badge: min, ttl: 60,
-        });
+        await pushTo(env, [owner], msg(true), 'other');
         st.lastMin = min;
         st.lastDep = hhmm(dep);
+      }
+      // iPhone: nur bei 10, 5 und 2 min und wenn sich die Abfahrt seit der letzten Nachricht um 2 min oder mehr verschiebt
+      if (trip.countdown) {
+        const mark = [10, 5, 2].find((m) => min <= m && !(st.apple || []).includes(m) && min > m - (m === 2 ? 2 : 3));
+        const moved = st.appleDep && Math.abs(dep - st.appleDep) >= 120 && min > 1 && min <= 10;
+        if (mark || moved) {
+          await pushTo(env, [owner], msg(false), 'apple');
+          st.apple = [...(st.apple || []), ...[10, 5, 2].filter((m) => min <= m)];
+          st.appleDep = dep;
+        }
       }
       await save();
       return;
@@ -632,9 +678,14 @@ async function step(env, owner, trip, st) {
 
 // --- Web Push (VAPID, RFC 8291 aes128gcm) ------------------------------------------------------
 
-async function pushTo(env, emails, msg) {
+// iPhone (Web Push über Apple): ersetzt Nachrichten mit gleichem tag nicht und erwartet zu jedem Push eine sichtbare
+// Nachricht. only: 'apple' | 'other' schickt nur an diese Abos (sonst an alle); unsichtbare {close}-Nachrichten nie an Apple.
+const isApple = (endpoint) => /^https:\/\/web\.push\.apple\.com\//.test(endpoint);
+async function pushTo(env, emails, msg, only) {
   if (!emails.length) return 0;
-  const subs = (await env.DB.prepare(`SELECT endpoint, p256dh, auth FROM subs WHERE email IN (${emails.map(() => '?').join(',')})`).bind(...emails).all()).results;
+  let subs = (await env.DB.prepare(`SELECT endpoint, p256dh, auth FROM subs WHERE email IN (${emails.map(() => '?').join(',')})`).bind(...emails).all()).results;
+  if (msg.close) only = 'other';
+  if (only) subs = subs.filter((s) => isApple(s.endpoint) === (only === 'apple'));
   let sent = 0;
   for (const s of subs) {
     try {

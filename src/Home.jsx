@@ -93,7 +93,7 @@ function Board({ stop, filter, setFilter, onOpenStops, onPickTrip, trip }) {
 
   const SHOW = 8; // immer 8 Bahnen, egal ob eine oder alle Richtungen
   const shown = (deps || []).filter((d) => d.ts > now - 20 && (filter === 'all' || d.platform === filter)).slice(0, SHOW);
-  const stale = okAt && now - okAt > 90;
+  const stale = !!okAt && now - okAt > 90;
 
   return (
     <>

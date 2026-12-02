@@ -226,3 +226,8 @@ input:focus{outline:none;border-color:var(--acc-ink)}
 .contacts-row svg{flex:none;color:var(--dim);transition:transform .15s}
 .contacts-row svg.flip{transform:rotate(180deg)}
 .contacts .check:last-child{padding-bottom:12px}
+/* Blase: Fahrt eines Kontakts (frei verschiebbar, rastet am Rand ein) */
+.bubble{position:fixed;z-index:6;width:52px;display:flex;flex-direction:column;align-items:center;gap:3px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;transition:left .2s,right .2s,top .2s}
+.bubble .face{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:var(--fg);font-weight:700;font-size:1.3rem;box-shadow:0 6px 18px rgba(0,0,0,.35),0 0 0 3px var(--bg)}
+.bubble .more{position:absolute;top:-4px;right:-6px;background:var(--acc-ink);color:var(--bg);font-size:.7rem;font-weight:700;border-radius:999px;padding:1px 6px}
+.bubble .when{font-size:.7rem;font-weight:600;background:var(--card);color:var(--fg);border-radius:999px;padding:1px 7px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.25)}
