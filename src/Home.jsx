@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { api, countdown, hhmm, normalize, nowS, shortName, useNow, usePoll, useStored } from './lib.js';
-import { Arrow, Chevron, Down, Swap } from './icons.jsx';
+import { Arrow, Chevron, Down, Swap, Up } from './icons.jsx';
 import StopSearch from './StopSearch.jsx';
 
 // Haus: eigene Haltestellen (anfangs leer, gespeichert im Gerät), Richtungsumschalter, Abfahrten als Karten.
@@ -44,8 +44,8 @@ export default function Home({ onPickTrip, trip }) {
                 <button type="button" className="grow" onClick={() => { setActive(s.id); setSheet(false); }}>{shortName(s.name)}</button>
                 {stops.length > 1 && (
                   <span className="order">
-                    <button type="button" className="x" disabled={i === 0} aria-label={`${s.name} nach oben`} onClick={() => move(i, -1)}>↑</button>
-                    <button type="button" className="x" disabled={i === stops.length - 1} aria-label={`${s.name} nach unten`} onClick={() => move(i, 1)}>↓</button>
+                    {i > 0 ? <button type="button" className="x" aria-label={`${s.name} nach oben`} onClick={() => move(i, -1)}><Up /></button> : <span className="x" />}
+                    {i < stops.length - 1 ? <button type="button" className="x" aria-label={`${s.name} nach unten`} onClick={() => move(i, 1)}><Up style={{ transform: 'rotate(180deg)' }} /></button> : <span className="x" />}
                   </span>
                 )}
                 <button type="button" className="x" aria-label={`${s.name} entfernen`} onClick={() => confirm(`„${shortName(s.name)}“ entfernen?`) && remove(s.id)}>✕</button>
