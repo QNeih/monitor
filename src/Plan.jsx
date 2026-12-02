@@ -53,8 +53,10 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   const [off, setOff] = useState(() => (back ? stops.map((s) => s.id) : lastOff));
   const [extra, setExtra] = useState(null); // beliebige Start-Haltestelle („Andere …“)
   const [picking, setPicking] = useState(back || !stops.length);
-  const [mode, setMode] = useState(back ? 'dep' : 'arr'); // 'arr' = Ankunft bis, 'dep' = Abfahrt ab
-  const [time, setTime] = useState(() => (back ? null : soon(30))); // null = jetzt (nur bei Abfahrt ab)
+  // Standard: ab jetzt, früheste Ankunft. Zeit (Ankunft bis / Abfahrt ab) nur als aufklappbarer Filter.
+  const [timeOpen, setTimeOpen] = useState(false);
+  const [mode, setMode] = useState('dep'); // 'arr' = Ankunft bis, 'dep' = Abfahrt ab
+  const [time, setTime] = useState(null); // null = jetzt (nur bei Abfahrt ab)
   const [sort, setSort] = useStored('planSort', 'best'); // 'best' = späteste Abfahrt (arr) / früheste Ankunft (dep), 'few' = wenigste Umstiege
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
@@ -108,6 +110,8 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
   }, [res, sort, mode]);
   const shown = list?.filter((r) => routeDep(r) >= now - 30).slice(0, 8);
 
+  const openTime = () => { setTimeOpen(true); setMode('arr'); setTime(soon(30)); };
+  const closeTime = () => { setTimeOpen(false); setMode('dep'); setTime(null); };
   const switchMode = (m) => { if (m === mode) return; setMode(m); setTime(m === 'arr' ? soon(30) : null); };
   const extraSaved = extra && stops.some((s) => s.id === extra.id);
   const frequent = useMemo(() => (fixedDest ? [] : topDests(3, stops.map((s) => s.id))), [fixedDest, stops, destSel]); // häufigste Ziele, ohne Haus-Haltestellen
@@ -159,18 +163,23 @@ export function Planner({ setTrip, fixedDest, back = false, invite = [], onCance
             </>
           )}
 
-      <div className="seg" role="group" aria-label="Zeit">
-        <button type="button" className={mode === 'arr' ? 'on' : ''} onClick={() => switchMode('arr')}>Ankunft bis</button>
-        <button type="button" className={mode === 'dep' ? 'on' : ''} onClick={() => switchMode('dep')}>Abfahrt ab</button>
-      </div>
-      <div className="timerow">
-        <label className="timebtn">
-          <span className="tl">{mode === 'arr' ? 'Ankunft spätestens' : 'Abfahrt frühestens'}</span>
-          <span className="tv">{time ? <><b>{time}</b> · {tomorrow ? 'morgen' : inMin(target, now)}</> : <b>jetzt</b>}</span>
-          <input type="time" value={time || hhmm(now)} onChange={(e) => setTime(e.target.value || null)} aria-label="Uhrzeit wählen" />
-        </label>
-        {mode === 'dep' && time && <button type="button" className="link" onClick={() => setTime(null)}>jetzt</button>}
-      </div>
+      {!timeOpen
+        ? <button type="button" className="chip add timechip" onClick={openTime}>Ab jetzt · Zeit wählen …</button>
+        : (
+          <div className="timebox">
+            <div className="seg" role="group" aria-label="Zeit">
+              <button type="button" className={mode === 'arr' ? 'on' : ''} onClick={() => switchMode('arr')}>Ankunft bis</button>
+              <button type="button" className={mode === 'dep' ? 'on' : ''} onClick={() => switchMode('dep')}>Abfahrt ab</button>
+            </div>
+            <div className="timerow">
+              <label className="timebtn">
+                <span className="tv">{time ? <><b>{time}</b> · {tomorrow ? 'morgen' : inMin(target, now)}</> : <b>jetzt</b>}</span>
+                <input type="time" value={time || hhmm(now)} onChange={(e) => setTime(e.target.value || null)} aria-label="Uhrzeit wählen" />
+              </label>
+              <button type="button" className="x" onClick={closeTime} aria-label="Zeit zurücksetzen (ab jetzt)" title="Ab jetzt"><Undo /></button>
+            </div>
+          </div>
+        )}
 
       {dest && !origins.length && <p className="hint">Wähle mindestens eine Start-Haltestelle.</p>}
       {dest && origins.length > 0 && (
